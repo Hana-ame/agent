@@ -17,6 +17,7 @@ from .result_normalizer import tool_normalize_sim_result
 from .stimulus_gen import tool_gen_stimulus
 from .sandbox_copier import tool_copy_sandbox
 from .signoff_report import tool_signoff_report
+from .spec_scaffold import tool_scaffold_spec
 from .self_auditor import tool_audit_harness
 from .sim_runner import tool_run_sim
 from .suggest_mutations import tool_suggest_mutations
@@ -329,6 +330,27 @@ TOOL_REGISTRY: Dict[str, Dict[str, Any]] = {
                 "out_json": {"type": "string"},
             },
             "required": ["spec"],
+        },
+    },
+    "scaffold_spec": {
+        "fn": tool_scaffold_spec,
+        "description": (
+            "Register-spec scaffolding + validation: build a complete, valid regfile_spec from a minimal register "
+            "list (auto word-aligned offsets, reset derived from fields per the spec convention) or --check an "
+            "existing spec, failing loud on offset collisions, field overlap, out-of-range bits, or bad access modes."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "registers": {"type": "array"},
+                "module": {"type": "string"},
+                "protocol": {"type": "string"},
+                "addr_width": {"type": "integer"},
+                "data_width": {"type": "integer"},
+                "out_spec": {"type": "string"},
+                "check_only": {"type": "boolean"},
+            },
+            "required": ["registers"],
         },
     },
     "signoff_report": {

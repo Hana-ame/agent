@@ -2,6 +2,23 @@
 
 All notable changes to `fpga_toolbox` and its companion verification workbench are documented in this file.
 
+## [1.8.0] — 规格脚手架 + 校验（scaffold_spec）
+
+### Added
+- **新工具 `scaffold_spec`（第 22 个原子工具）**，落地 Phase 4 pipeline 的第 0 步「建立机器可读的微架构规格中间层」。Phase 4 的整条链（golden model → CRV → sign-off）都消费 `regfile_spec` JSON，但从头手写它（offset、reset、field 位域、access mode）易错且把流水线卡在第 0 步。`scaffold_spec` 从**最小寄存器列表**构建一份**合法**规格：
+  - 自动字对齐 offset 分配（尊重 `addr_width`）；
+  - **按 fields 推导 reset**（规格自身约定「reset 由各位域 reset 拼合得出」）；
+  - 校验：offset 冲突、field 位域重叠、位越界、非法 access mode，全部 **fail loud**；
+  - `check_only` 模式可校验手写规格，在它喂给 golden-model/CRV 之前先过门禁；
+  - 报告保留地址空洞（下游变成非法地址探测）。
+  - 纯 Python，无需仿真器。
+
+### Changed
+- 版本号 `1.7.0` → `1.8.0`（`pyproject.toml` + `fpga_toolbox.__version__`）。工具总数 21 → 22。
+
+### Tests
+- 新增 `tests/test_spec_scaffold.py`（8 项）：自动 offset 分配、按 fields 推导 reset、field 重叠/offset 冲突/位越界/非法 access 检测、emitted spec 可喂给 `gen_golden_model`（Phase 4 链路）、注册检查。全套 130 项通过。
+
 ## [1.7.0] — 黄金参考模型 / Oracle（gen_golden_model，双盲分离）
 
 ### Added
