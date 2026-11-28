@@ -64,11 +64,22 @@ def build_signoff(
     mut = evidence.get("mutation", {})
     sim = evidence.get("simulation", {})
     audit = evidence.get("assertion_audit", {})
+    protocol = evidence.get("protocol_model_check", {})
 
     cov_metrics = cov.get("metrics", cov.get("summary", {}))
     mutation_score = mut.get("mutation_score") or mut.get("data", {}).get("mutation_score")
     sim_ok = sim.get("ok")
     audit_ok = audit.get("passed") or audit.get("ok")
+    # Protocol model-checker (TLA+/Mini-TLC equivalent) is optional evidence: it is
+    # only required when the caller supplied a protocol_json artifact. When absent
+    # it is simply "not run", which does NOT block sign-off -- unlike coverage/
+    # mutation/simulation/audit, which are always required.
+    protocol_supplied = bool(protocol)
+    if protocol_supplied:
+        # Respect an explicit False -- `or` would treat it as missing.
+        protocol_ok = protocol.get("passed", protocol.get("ok"))
+    else:
+        protocol_ok = None
 
     rows: List[Dict[str, Any]] = []
     gaps: List[str] = []
@@ -81,6 +92,8 @@ def build_signoff(
         linked_tests = req.get("tests", [])
 
         evidence_ok = (cov_status is True) and bool(mut_ok) and (sim_ok is True) and bool(audit_ok)
+        if protocol_supplied and not protocol_ok:
+            evidence_ok = False
         missing: List[str] = []
         if cov_status is None:
             missing.append("coverage")
@@ -101,6 +114,7 @@ def build_signoff(
             "mutation_score": mutation_score,
             "simulation_ok": sim_ok,
             "assertion_audit_ok": audit_ok,
+            "protocol_model_check_ok": protocol_ok,
             "evidence_complete": not missing,
             "evidence_missing": missing,
             "signoff": "PASS" if (evidence_ok) else ("GAP" if missing else "FAIL"),
@@ -116,6 +130,7 @@ def build_signoff(
             "mutation": {"score": mutation_score},
             "simulation": {"ok": sim_ok},
             "assertion_audit": {"ok": audit_ok},
+            "protocol_model_check": {"supplied": protocol_supplied, "ok": protocol_ok},
         },
         "signed_off": signed,
         "decision": "GO" if signed else "NO-GO",
@@ -128,6 +143,7 @@ def tool_signoff_report(
     mutation_json: Optional[str] = None,
     simulation_json: Optional[str] = None,
     assertion_audit_json: Optional[str] = None,
+    protocol_json: Optional[str] = None,
     out_json: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Aggregate evidence into an auditable sign-off report / RTM."""
@@ -147,6 +163,7 @@ def tool_signoff_report(
         "mutation": _load_json(mutation_json) if mutation_json else {},
         "simulation": _load_json(simulation_json) if simulation_json else {},
         "assertion_audit": _load_json(assertion_audit_json) if assertion_audit_json else {},
+        "protocol_model_check": _load_json(protocol_json) if protocol_json else {},
     }
 
     report = build_signoff(reqs, evidence)

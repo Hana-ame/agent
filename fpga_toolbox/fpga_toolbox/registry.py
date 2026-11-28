@@ -392,6 +392,7 @@ TOOL_REGISTRY: Dict[str, Dict[str, Any]] = {
                 "mutation_json": {"type": "string"},
                 "simulation_json": {"type": "string"},
                 "assertion_audit_json": {"type": "string"},
+                "protocol_json": {"type": "string"},
                 "out_json": {"type": "string"},
             },
             "required": ["requirements"],

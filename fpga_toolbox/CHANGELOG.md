@@ -2,6 +2,20 @@
 
 All notable changes to `fpga_toolbox` and its companion verification workbench are documented in this file.
 
+## [1.16.0] — signoff_report 纳入 TLA+ / 协议模型检测门禁
+
+### Added
+- **`signoff_report` 新增 `protocol_json` 参数**，把 Phase 4「TLA+ 模型纳入同一套契约校验流程」真正接进签核链路：`check_protocol` 的结果现在作为签核的第 5 类证据。
+  - **协议门禁**：`check_protocol` 失败会把原本 GO 的签核翻成 NO-GO（RTM 行 `protocol_model_check_ok=False`）。
+  - **可选证据**：不传 `protocol_json` 时该门禁只是「未运行」，不阻塞签核——与 coverage/mutation/simulation/audit 这四类**必选**证据区分开。
+  - RTM 每行新增 `protocol_model_check_ok` 字段；`evidence_summary` 新增 `protocol_model_check` 节点。
+
+### Fixed
+- **`protocol_ok` 把显式 `False` 当缺失**（`signoff_report.build_signoff`）。旧代码 `protocol.get("passed") or protocol.get("ok")` 在 `passed=False` 时回落为 None，导致「协议检测失败」被误判成「未运行」而非 FAIL。修复：`protocol_supplied` 时直接取 `passed`/`ok` 的显式布尔值，尊重 False。
+
+### Tests
+- 新增 3 项（并入 `tests/test_signoff_report.py`）：协议检测失败→NO-GO、通过→保持 GO、不传→可选不阻塞。全套 150 项通过。
+
 ## [1.15.0] — 拆分 waveform_diag.py（继续 0.7.x 拆分节奏）
 
 ### Changed

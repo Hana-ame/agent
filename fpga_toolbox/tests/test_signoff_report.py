@@ -102,3 +102,35 @@ def test_missing_requirements_is_error():
 def test_registered():
     assert "signoff_report" in TOOL_REGISTRY
     assert len(TOOL_REGISTRY) >= 19
+
+# ------------------------------------- protocol model-check gate (v1.16.0)
+
+
+def test_protocol_model_check_gate_blocks_nogo(tmp_path: Path):
+    """A FAILING protocol model-check must flip an otherwise-GO signoff to NO-GO."""
+    reqs = _write(tmp_path, "reqs.json", REQS)
+    cov, mut, sim, aud = _full_evidence(tmp_path)
+    prot = _write(tmp_path, "proto.json", {"passed": False})  # TLA+/Mini-TLC violation
+    r = tool_signoff_report(str(reqs), str(cov), str(mut), str(sim), str(aud), str(prot))
+    assert r["ok"] is False
+    assert r["data"]["decision"] == "NO-GO"
+    assert r["data"]["rtm"][0]["protocol_model_check_ok"] is False
+
+
+def test_protocol_model_check_pass_keeps_go(tmp_path: Path):
+    reqs = _write(tmp_path, "reqs.json", REQS)
+    cov, mut, sim, aud = _full_evidence(tmp_path)
+    prot = _write(tmp_path, "proto.json", {"passed": True})
+    r = tool_signoff_report(str(reqs), cov, mut, sim, aud, str(prot))
+    assert r["ok"] is True
+    assert r["data"]["decision"] == "GO"
+    assert r["data"]["rtm"][0]["protocol_model_check_ok"] is True
+
+
+def test_protocol_gate_optional_when_absent(tmp_path: Path):
+    """Without a protocol artifact the gate simply isn't run (doesn't block)."""
+    reqs = _write(tmp_path, "reqs.json", REQS)
+    cov, mut, sim, aud = _full_evidence(tmp_path)
+    r = tool_signoff_report(str(reqs), cov, mut, sim, aud)
+    assert r["ok"] is True
+    assert r["data"]["evidence_summary"]["protocol_model_check"]["supplied"] is False
