@@ -2,6 +2,21 @@
 
 All notable changes to `fpga_toolbox` and its companion verification workbench are documented in this file.
 
+## [1.11.0] — 原生 I2C / UART 协议识别（extract_interfaces）
+
+### Added
+- **`extract_interfaces` 新增 I2C 与 UART 原生协议识别**，继续 Phase 3 roadmap「原生协议侧补齐 wishbone / i2c / uart 等常见 FPGA 外设总线」：
+  - **I2C**（两线）：识别 `scl` + `sda`（容忍 `_i`/`_o`/`_io` 后缀）。
+  - **UART**（两线）：识别 `txd`（模块输出）+ `rxd`（模块输入）。
+  - **诚实报告 role**：两线协议无法从单个端口方向推导 master/slave（I2C 的 sda 是双向、UART 是点对点），故报 `role: unknown` 而非误标 —— 与反静默通过/不谎报的原则一致。
+  - 这是 `extract_interfaces` 支持的第 5、6 种原生总线协议（`axi4_lite` / `axi4_stream` / `apb` / `wishbone` / `i2c` / `uart`）。
+
+### Changed
+- 版本号 `1.10.0` → `1.11.0`（`pyproject.toml` + `fpga_toolbox.__version__`）。工具总数保持 22。
+
+### Tests
+- 新增 1 项（并入 `tests/test_coi_trace.py`）：含 I2C(`scl`+`sda`) 与 UART(`txd`+`rxd`) 的 RTL 识别为对应协议、port_map 含全部信号、role 诚实为 `unknown`。全套 133 项通过。
+
 ## [1.10.0] — 原生 Wishbone 协议识别（extract_interfaces）
 
 ### Added

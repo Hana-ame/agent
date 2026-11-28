@@ -136,3 +136,30 @@ def test_extract_interfaces_detects_wishbone(tmp_path: Path):
     assert w["missing_signals"] == []  # all classic WB signals present
     assert w["port_map"]["dat_w"] == "wb_dat_o"   # slave data-out
     assert w["port_map"]["dat_r"] == "wb_dat_i"   # slave data-in
+
+
+# ----------------------------------- native i2c/uart detection (v1.11.0)
+
+
+def test_extract_interfaces_detects_i2c_and_uart(tmp_path: Path):
+    """Phase 3 remaining-protocol item: I2C (scl+sda) and UART (txd+rxd) are native."""
+    from fpga_toolbox.core.sv_parser import parse_sv_file
+    from fpga_toolbox.iface_extractor import classify_module
+
+    rtl = tmp_path / "io.sv"
+    rtl.write_text(
+        "module io_block(input wire clk, input wire rst_n,\n"
+        "  input wire i2c_scl, inout wire i2c_sda,\n"
+        "  output wire uart_txd, input wire uart_rxd);\n"
+        "  assign uart_txd = i2c_sda & i2c_scl;\n"
+        "endmodule\n", encoding="utf-8")
+    mods = parse_sv_file(rtl)
+    r = classify_module(mods[0])
+    protos = {i["protocol"]: i for i in r.get("interfaces", [])}
+    assert "i2c" in protos, list(protos)
+    assert {"scl", "sda"} <= set(protos["i2c"]["port_map"])
+    assert "uart" in protos
+    assert {"txd", "rxd"} <= set(protos["uart"]["port_map"])
+    # Two-wire protocols have no master/slave sense -> honest "unknown".
+    assert protos["i2c"]["role"] == "unknown"
+    assert protos["uart"]["role"] == "unknown"

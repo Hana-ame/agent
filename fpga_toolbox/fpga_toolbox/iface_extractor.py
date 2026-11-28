@@ -72,6 +72,18 @@ _WB_PATS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     ("sel",     re.compile(r"(?:^|_)wb?_?sel(?:_o|_i)?$", re.I)),
 )
 
+# I2C (two-wire): scl + sda (+ optional active-low open-drain variants scl_n/sda_n).
+_I2C_PATS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
+    ("scl", re.compile(r"(?:^|_)i2c?_?scl(?:_i|_o|_io)?$", re.I)),
+    ("sda", re.compile(r"(?:^|_)i2c?_?sda(?:_i|_o|_io)?$", re.I)),
+)
+
+# UART (two-wire): txd (module output) + rxd (module input).
+_UART_PATS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
+    ("txd", re.compile(r"(?:^|_)u?art?_?txd?$", re.I)),
+    ("rxd", re.compile(r"(?:^|_)u?art?_?rxd?$", re.I)),
+)
+
 # Clock / reset naming. Anchored, so ``reset_done`` or ``clk_div2`` never match,
 # while every common prefix style (``s_axi_aresetn``, ``i_rst_n``, ``core_clk``) does.
 _CLK_RE = re.compile(r"^(?:[a-z0-9]+_)*(?:[aps]?clk|clock)$", re.I)
@@ -147,6 +159,8 @@ def classify_module(mod: SVModuleAST) -> Dict[str, Any]:
         ("axi4_stream", _AXIS_PATS, 2),
         ("apb", _APB_PATS, 4),
         ("wishbone", _WB_PATS, 4),
+        ("i2c", _I2C_PATS, 2),
+        ("uart", _UART_PATS, 2),
     ):
         groups: Dict[str, Dict[str, SVPortAST]] = {}
         for p in mod.ports:
@@ -174,11 +188,27 @@ def classify_module(mod: SVModuleAST) -> Dict[str, Any]:
                 v_port = sigs.get("cyc") or sigs.get("stb")
                 req = ("cyc", "stb", "we", "ack", "adr", "dat_w", "dat_r")
                 aw_p, dw_p = sigs.get("adr"), sigs.get("dat_w") or sigs.get("dat_r")
+            elif proto == "i2c":
+                # Two-wire: scl is the clock (input to a slave), sda is bidirectional.
+                v_port = sigs.get("sda")
+                req = ("scl", "sda")
+                aw_p, dw_p = None, None
+            elif proto == "uart":
+                # Two-wire: txd (module output) + rxd (module input).
+                v_port = sigs.get("txd")
+                req = ("txd", "rxd")
+                aw_p, dw_p = None, None
             else:
                 v_port = sigs.get("tvalid")
                 req = ("tdata", "tvalid", "tready")
                 aw_p, dw_p = None, sigs.get("tdata")
-            role = ("slave" if v_port.direction == "input" else "master") if v_port else "unknown"
+            if proto in ("i2c", "uart"):
+                # Two-wire protocols have no master/slave sense derivable from a
+                # single port direction (I2C sda is bidirectional; UART is
+                # point-to-point), so report "unknown" rather than mislabeling.
+                role = "unknown"
+            else:
+                role = ("slave" if v_port.direction == "input" else "master") if v_port else "unknown"
             ifaces.append({
                 "protocol": proto,
                 "group_prefix": grp,
