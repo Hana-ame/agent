@@ -1,4 +1,4 @@
-# fpga_toolbox v1.4.0 — 融合版 AI Agent FPGA 验证工具箱
+# fpga_toolbox v1.5.0 — 融合版 AI Agent FPGA 验证工具箱
 
 将 **`fpga_toolbox`** 的 AI Agent / MCP 控制面与 **`agent/verilog`** 沉淀出的硬件验证与反静默通过护栏融为一体：
 
@@ -6,7 +6,7 @@
 - **验证与防假通过护栏**：支持 APB 协议分类、SV `interface/modport` 识别与可选 `slang` AST 后端、位域契约校验（兼容 `apb-regfile-spec/v2`）、三套静态反踩坑 Lint（时钟竞争 / AXI 握手 / 静默通过）、参数化变异测试（`try/finally` 强还原 + 残留拦截）、Verilator ≥ 5.040 封装与故障注入自审计。
 - **参考靶场（`examples/axi_apb_ref/`）**：完整保留原 `agent/verilog` 的 AXI4-Lite ↔ APB 串行/并发桥、25 个 Verilator 测试套件、VIP/UVM-lite 与 `regfile_spec.json` 作为跨库集成回归基准。
 
-## 18 个原子工具一览
+## 19 个原子工具一览
 
 | # | 工具 | 职责 |
 |---|---|---|
@@ -28,6 +28,7 @@
 | 16 | `formal_verify` | 轻量化形式化验证（Yosys `sat`）：BMC / k-induction 证明 RTL 内 `assert`/SVA，反例/超时/零断言均 fail loud，零强依赖 |
 | 17 | `trace_cone` | Cone-of-Influence 根因回溯：从异常波形信号反向追踪到 RTL 驱动 cell 与初级输入，把候选根因从「整个仓库」压缩到少数驱动块（Yosys RTLIL 依赖图，零强依赖） |
 | 18 | `audit_assertions` | 断言篡改审计：对比参考版与当前版 TB，揪出被删除/改写/弱化（==→!=、丢边界）或禁用（$assertoff）的断言，防止 Agent 改弱测试「跑绿」而非修 RTL |
+| 19 | `signoff_report` | Verification Sign-off Report / RTM：聚合覆盖率/变异/仿真/断言审计证据，生成「每条规格→证据」的可审计签核包，fail-closed GO/NO-GO |
 
 ## 快速验证与测试
 

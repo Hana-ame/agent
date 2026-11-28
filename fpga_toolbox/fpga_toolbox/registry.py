@@ -14,6 +14,7 @@ from .mutation_runner import tool_run_mutation
 from .repo_indexer import tool_index_repo, tool_resolve_deps
 from .result_normalizer import tool_normalize_sim_result
 from .sandbox_copier import tool_copy_sandbox
+from .signoff_report import tool_signoff_report
 from .self_auditor import tool_audit_harness
 from .sim_runner import tool_run_sim
 from .suggest_mutations import tool_suggest_mutations
@@ -290,6 +291,27 @@ TOOL_REGISTRY: Dict[str, Dict[str, Any]] = {
                 "fail_on_warning": {"type": "boolean"},
             },
             "required": ["reference_tb", "current_tb"],
+        },
+    },
+    "signoff_report": {
+        "fn": tool_signoff_report,
+        "description": (
+            "Verification Sign-off Report / Requirements Traceability Matrix (RTM): merge coverage_gate, "
+            "run_mutation, normalize_sim_result, and audit_assertions JSON artifacts into one auditable bundle "
+            "mapping each requirement to its test/assertion/coverage/mutation evidence, with a fail-closed "
+            "GO/NO-GO decision (missing evidence is a gap, never an implicit pass)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "requirements": {"type": "string"},
+                "coverage_json": {"type": "string"},
+                "mutation_json": {"type": "string"},
+                "simulation_json": {"type": "string"},
+                "assertion_audit_json": {"type": "string"},
+                "out_json": {"type": "string"},
+            },
+            "required": ["requirements"],
         },
     },
 }

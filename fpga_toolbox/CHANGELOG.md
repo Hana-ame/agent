@@ -2,6 +2,21 @@
 
 All notable changes to `fpga_toolbox` and its companion verification workbench are documented in this file.
 
+## [1.5.0] — Verification Sign-off Report / RTM（signoff_report）
+
+### Added
+- **新工具 `signoff_report`（第 19 个原子工具）**，落地 Phase 4 roadmap「自动生成可审计的 Verification Sign-off 报告（需求追踪矩阵 RTM）」：
+  - 把 `coverage_gate` / `run_mutation` / `normalize_sim_result` / `audit_assertions` 已产出的 JSON 证据**聚合**成一份可审计签核包，回答「每条规格条文由哪个测试覆盖、哪条断言守护、覆盖率多少、变异得分多少、每个门禁是否通过」。
+  - **需求追踪矩阵 RTM**：每条 requirement → 覆盖 id / 测试 / 覆盖率状态 / 变异得分 / 仿真通过 / 断言审计，逐行 `PASS` / `FAIL` / `GAP`。
+  - **fail-closed GO/NO-GO 决策**：缺失的证据文件记为 **GAP**，绝不当作隐式通过——与全工具箱的反静默通过契约一致。全部门禁通过才算 `GO`。
+  - 零外部依赖：消费工具箱自己写的 JSON 产物。
+
+### Changed
+- 版本号 `1.4.0` → `1.5.0`（`pyproject.toml` + `fpga_toolbox.__version__`）。工具总数 18 → 19。
+
+### Tests
+- 新增 `tests/test_signoff_report.py`（7 项）：证据齐全→GO、缺证据→GAP+NO-GO（fail-closed）、门禁失败→FAIL+NO-GO、`out_json` 落盘、非法/缺失 requirements 报错、注册检查。全套 106 项通过。
+
 ## [1.4.0] — 可插拔仿真后端（sim_runner Backend 抽象）
 
 ### Added
