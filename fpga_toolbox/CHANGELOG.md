@@ -2,6 +2,32 @@
 
 All notable changes to `fpga_toolbox` and its companion verification workbench are documented in this file.
 
+## [1.1.0] — 轻量化形式化验证后端（formal_verify）
+
+### Added
+- **新工具 `formal_verify`（第 16 个原子工具）**，落地 v0.9.0/v1.0.0 roadmap「轻量化形式化验证（Formal）后端」，且**保持零强依赖**：
+  - 用 **Yosys 内置 `sat` 命令**（`-prove-asserts`）把 `emit_testbench` 已生成的 SVA / `assert` / `assume` 直接喂给 **BMC**（`-seq N`，抓浅层协议死锁 / CDC bug）或 **k-induction**（`-tempinduct`，证明属性对所有时间成立），无需安装 SymbiYosys。
+  - 两种证明模式：`mode=bmc`（有界模型检查）与 `mode=induction`（k-induction 全时间证明）。
+  - **反静默通过契约**：发现反例 → `FAILED` + 反例值表（E052）；超时 / 无法判定 → 显式报 `INCONCLUSIVE`/`TIMEOUT`（E053），**绝不谎报 PROVED**；RTL 里零断言 → fail loud（E051，形式化没东西可证不该算通过）。
+  - Yosys 缺失 → fail loud（E050）并给安装指引；import 本模块不需要 Yosys（运行时探测）。
+
+### Fixed
+- **yosys `sat` 无法导入 `$adff`（异步复位 DFF）cell** → 之前异步复位设计直接报 `Failed to import cell ... (type $adff)`。修复：`prep` 后加 `async2sync` 再 `flatten`，把异步复位 FF 转成 SAT 可导入的形式。
+- **`-maxsteps` 只对 temporal induction 有效**：BMC 模式误用 `-maxsteps` 会报 `The options -maxsteps is only supported for temporal induction proofs!` 并静默退化。修复：BMC 用 `-seq N`、induction 才用 `-tempinduct -maxsteps N`。
+- **verdict 判定脆弱**：早期靠 value table / exit code 判定，但两者在不同 yosys 版本下语义不一致（pass 和 fail 都可能 "model found"、exit 都可能 1）。改为以唯一决定性日志行 `Called with -verify and proof did fail!`（= 存在反例）为 FAILED 依据，其余完成即 PROVED，无法识别则 INCONCLUSIVE——绝不把不确定当通过。
+- **`_read_assertions` 误把端口声明当断言**：`output logic ...` 这类不含 `assert` 的端口会被宽松正则算成断言，导致「零断言」检测失效、空跑也算通过。修复：加 `\bassert\b` 词边界 + 只匹配真正的 `assert`/`assert property` 语句。
+
+### Changed
+- 版本号 `1.0.0` → `1.1.0`（`pyproject.toml` + `fpga_toolbox.__version__`）。
+- 工具总数 15 → 16（`registry.py` + `cli.py` 自动映射）。
+
+### Tests
+- 新增 `tests/test_formal_backend.py`（8 项，需 yosys 否则 skip 并给原因）：TRUE 属性 BMC/induction 均 PROVED、FALSE 属性 BMC FAILED 且带反例、零断言 fail loud、缺 RTL 报错、非法 mode 报错、注册检查。全套 81 项通过。
+
+### Scope note
+- **SymbiYosys (sby) 多引擎流程**（`sby` 编排 yosys+多种 SMT solver）仍未接入——当前直接用 yosys 内置 `sat`（用 z3/bitwuzla 作 SMT2 后端可选），已覆盖 BMC + k-induction；`sby` 只是把多 solver / 多 mode 编排成一份配置，待需要多后端并行时再接入。
+- **`web_tools/protocol-editor.html` 导出的 TLA+ 模型纳入同一契约校验**仍未做。
+
 ## [1.0.0] — 生产级 MCP Server（Streamable HTTP + 进度推送 + 超时强杀）
 
 ### Added

@@ -6,6 +6,7 @@ from typing import Any, Callable, Dict, List
 
 from .core.types import err_result
 from .coverage_gate import tool_coverage_gate
+from .formal_backend import tool_formal_verify
 from .iface_extractor import tool_extract_interfaces
 from .mutation_runner import tool_run_mutation
 from .repo_indexer import tool_index_repo, tool_resolve_deps
@@ -229,6 +230,26 @@ TOOL_REGISTRY: Dict[str, Dict[str, Any]] = {
                 "out_json": {"type": "string"},
             },
             "required": ["coverage_path"],
+        },
+    },
+    "formal_verify": {
+        "fn": tool_formal_verify,
+        "description": (
+            "Lightweight formal verification (BMC or k-induction) over an RTL file's assert/assert-property via "
+            "Yosys `sat` (async2sync + -prove-asserts). Fails loud on counterexample, timeout, or zero assertions -- "
+            "never silently passing. Optional zero-hard-dependency backend (Yosys probed at runtime)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "rtl_file": {"type": "string"},
+                "mode": {"type": "string"},
+                "maxsteps": {"type": "integer"},
+                "top": {"type": "string"},
+                "timeout_sec": {"type": "integer"},
+                "out_json": {"type": "string"},
+            },
+            "required": ["rtl_file"],
         },
     },
 }
