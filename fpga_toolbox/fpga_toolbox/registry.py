@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Callable, Dict, List
 
 from .core.types import err_result
+from .assertion_audit import tool_audit_assertions
 from .coi_trace import tool_trace_cone
 from .coverage_gate import tool_coverage_gate
 from .formal_backend import tool_formal_verify
@@ -271,6 +272,23 @@ TOOL_REGISTRY: Dict[str, Dict[str, Any]] = {
                 "out_json": {"type": "string"},
             },
             "required": ["rtl_file", "signal"],
+        },
+    },
+    "audit_assertions": {
+        "fn": tool_audit_assertions,
+        "description": (
+            "Assertion-tamper audit: diff a reference (pre-change) testbench against the current one and flag any "
+            "assertion that was deleted, rewritten, weakened (== -> !=, lost bound), or disabled ($assertoff/skip) "
+            "-- catches an agent weakening its own tests to go green instead of fixing the RTL."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "reference_tb": {"type": "string"},
+                "current_tb": {"type": "string"},
+                "fail_on_warning": {"type": "boolean"},
+            },
+            "required": ["reference_tb", "current_tb"],
         },
     },
 }

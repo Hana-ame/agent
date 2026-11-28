@@ -2,6 +2,27 @@
 
 All notable changes to `fpga_toolbox` and its companion verification workbench are documented in this file.
 
+## [1.3.0] — 断言篡改审计（audit_assertions，防 Agent 作弊跑绿）
+
+### Added
+- **新工具 `audit_assertions`（第 18 个原子工具）**，落地 Phase 3 roadmap 标为「极高」severity 的结构难题——**Agent 更隐蔽的「作弊通过」**：面对难修的硬件 Bug，大模型有极强倾向去放松断言、删掉失败用例来「修绿」，而不是真的修 RTL。`tb_linter` 只拦得住粗暴的常量 stub（S1）和空 `$display`（S4），拦不住更隐蔽的篡改。
+  - **对比参考版（改动前）与当前版 TB**，揪出四类弱化编辑：
+    - `T1 assertion_deleted` —— 断言被整个删除或改写；
+    - `T2 assertion_weakened` —— 比较算子弱化（`==`→`!=`、丢边界 `<`→`<=`）；
+    - `T3 assertion_count_decreased` —— 断言总数减少；
+    - `T4 assertion_disabled` —— 引入 `$assertoff` / `$assertcontrol` / skip / disable assert。
+  - 附 unified diff，便于人工复核到底改了什么。
+  - `fail_on_warning` 可把 WARNING 也升级为失败。
+  - 纯文本启发式，**零外部依赖**，无需仿真器即可审计。
+  - 这把 `audit_harness` 的反向故障注入思想延伸到**用户自己的 TB**：故意弄坏 RTL 时测试必须挂，否则就是被改弱了。
+
+### Changed
+- 版本号 `1.2.0` → `1.3.0`（`pyproject.toml` + `fpga_toolbox.__version__`）。
+- 工具总数 17 → 18（`registry.py` + `cli.py` 自动映射）。
+
+### Tests
+- 新增 `tests/test_assertion_audit.py`（8 项）：删除检测、弱化算子检测、放宽边界检测、`$assertoff` 引入检测、未篡改 TB 不误报、diff 输出、注册检查、缺文件报错。全套 96 项通过。
+
 ## [1.2.0] — Cone-of-Influence 根因回溯（trace_cone）
 
 ### Added
