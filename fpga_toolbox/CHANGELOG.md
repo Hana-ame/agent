@@ -2,6 +2,32 @@
 
 All notable changes to `fpga_toolbox` and its companion verification workbench are documented in this file.
 
+## [1.2.0] — Cone-of-Influence 根因回溯（trace_cone）
+
+### Added
+- **新工具 `trace_cone`（第 17 个原子工具）**，落地 Phase 3 roadmap 标记为 fpga_toolbox 最值得重投入的护城河——「波形到 RTL 根因回溯断层」：`diagnose_waveform` 只能说**哪里**异常（如 t=420 rdata 变 X），但 5 层子模块、上万行 SV 里纯靠文本 grep 很容易迷失或修错地方。`trace_cone` 从异常信号**反向追踪**到驱动它的 RTL 构件。
+  - 用 **Yosys RTLIL**（`read_verilog -formal` + `prep` + `async2sync` + `opt_clean` + `write_rtlil`）构建归一化信号依赖图。
+  - 从异常信号做**反向 BFS**，收集其完整影响锥：所有驱动 cell + 上游 wire + 初级输入。
+  - **零强依赖**：import 不需要 Yosys，运行时探测，缺失则 fail loud（E060）。
+  - 输出把候选根因从「整个仓库」压缩到「N 个驱动 cell + M 个初级输入」，附 cell 类型与 src 行（有 src 属性时）。
+
+### Fixed
+- **RTLIL cell 名以 `$` 开头而非 `\`**：`cell $add $add$...` 的 cell 名是 `$add$...`，宽松正则漏匹配导致整张依赖图为空（cone 恒为 1）。
+- **驱动 cell 识别靠「恰好是输出端口名 Y/Q」而非表达式比对**：早期用「端口表达式是否恰好等于 `\wname`」判定输出，但异步复位 FF 经 `async2sync` 后输出是 `$auto$...` 中间线，导致锥在 `tmp` 处断裂、追不到 `d`。改为按 RTLIL 输出端口名集合 `{Y, Q}` 识别。
+- **`_wire_refs` 只匹配 `\name` 公有线、漏掉 `$...` 内部线**：`async2sync`/`opt_clean` 后 FF 输出与 mux 输出常是 `$auto$async2sync...` 中间线，漏掉即锥中途断链。改为同时匹配 `\` 与 `$` 前缀，名字延伸到下一个空白。
+- **初级输入（如 `clk`）返回退化单节点「锥」**：看似有结果实则什么都没证明。改为无驱动线时 fail loud（W210）并提示该信号是初级输入/拼写错误。
+
+### Changed
+- 版本号 `1.1.0` → `1.2.0`（`pyproject.toml` + `fpga_toolbox.__version__`）。
+- 工具总数 16 → 17（`registry.py` + `cli.py` 自动映射）。
+
+### Tests
+- 新增 `tests/test_coi_trace.py`（7 项，需 yosys 否则 skip）：`err←q←tmp←d` 链追溯到初级输入 `d`、锥有界（≤ 模块线数）、初级输入 fail loud(W210)、缺 RTL 报错、注册检查。全套 88 项通过。
+
+### Scope note
+- **「故障假说→最小复现→补丁试验→回归复检」沙箱迭代控制器**（Phase 3 后半）未做——COI 是其前置的定位能力。
+- **「RTL 缺陷 vs TB/断言写错」双重交叉验证**（防 Agent 改绿）未做。
+
 ## [1.1.0] — 轻量化形式化验证后端（formal_verify）
 
 ### Added

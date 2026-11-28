@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Callable, Dict, List
 
 from .core.types import err_result
+from .coi_trace import tool_trace_cone
 from .coverage_gate import tool_coverage_gate
 from .formal_backend import tool_formal_verify
 from .iface_extractor import tool_extract_interfaces
@@ -250,6 +251,26 @@ TOOL_REGISTRY: Dict[str, Dict[str, Any]] = {
                 "out_json": {"type": "string"},
             },
             "required": ["rtl_file"],
+        },
+    },
+    "trace_cone": {
+        "fn": tool_trace_cone,
+        "description": (
+            "Cone-of-Influence (COI) trace: reverse-trace an anomalous waveform signal back to its RTL drivers. "
+            "Builds a Yosys RTLIL signal-dependency graph and walks backwards from the signal to its driving cells "
+            "and primary inputs, compressing the root-cause search from 'whole repo' to a handful of driver blocks."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "rtl_file": {"type": "string"},
+                "signal": {"type": "string"},
+                "top": {"type": "string"},
+                "max_depth": {"type": "integer"},
+                "timeout_sec": {"type": "integer"},
+                "out_json": {"type": "string"},
+            },
+            "required": ["rtl_file", "signal"],
         },
     },
 }

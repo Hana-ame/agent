@@ -1,4 +1,4 @@
-# fpga_toolbox v1.1.0 — 融合版 AI Agent FPGA 验证工具箱
+# fpga_toolbox v1.2.0 — 融合版 AI Agent FPGA 验证工具箱
 
 将 **`fpga_toolbox`** 的 AI Agent / MCP 控制面与 **`agent/verilog`** 沉淀出的硬件验证与反静默通过护栏融为一体：
 
@@ -6,7 +6,7 @@
 - **验证与防假通过护栏**：支持 APB 协议分类、SV `interface/modport` 识别与可选 `slang` AST 后端、位域契约校验（兼容 `apb-regfile-spec/v2`）、三套静态反踩坑 Lint（时钟竞争 / AXI 握手 / 静默通过）、参数化变异测试（`try/finally` 强还原 + 残留拦截）、Verilator ≥ 5.040 封装与故障注入自审计。
 - **参考靶场（`examples/axi_apb_ref/`）**：完整保留原 `agent/verilog` 的 AXI4-Lite ↔ APB 串行/并发桥、25 个 Verilator 测试套件、VIP/UVM-lite 与 `regfile_spec.json` 作为跨库集成回归基准。
 
-## 16 个原子工具一览
+## 17 个原子工具一览
 
 | # | 工具 | 职责 |
 |---|---|---|
@@ -26,6 +26,7 @@
 | 14 | `suggest_mutations` | 从 RTL 结构自动生成变异规格（比较/算术/位运算/复位/FSM/分支），终结手写 `mutations.yaml`，可直接管道进 `run_mutation` |
 | 15 | `coverage_gate` | 解析 Verilator `--coverage` 产物（`coverage.dat`/`.txt`/`*.cov`）并执行最低覆盖率门禁（line/toggle/branch/FSM），缺指标即 fail loud |
 | 16 | `formal_verify` | 轻量化形式化验证（Yosys `sat`）：BMC / k-induction 证明 RTL 内 `assert`/SVA，反例/超时/零断言均 fail loud，零强依赖 |
+| 17 | `trace_cone` | Cone-of-Influence 根因回溯：从异常波形信号反向追踪到 RTL 驱动 cell 与初级输入，把候选根因从「整个仓库」压缩到少数驱动块（Yosys RTLIL 依赖图，零强依赖） |
 
 ## 快速验证与测试
 
