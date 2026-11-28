@@ -2,6 +2,17 @@
 
 All notable changes to `fpga_toolbox` and its companion verification workbench are documented in this file.
 
+## [1.15.0] — 拆分 waveform_diag.py（继续 0.7.x 拆分节奏）
+
+### Changed
+- **拆分 `waveform_diag.py`（704 行）为 parsing / diagnosis 两层**，延续 0.7.x 的拆分节奏，拆解当前最大单体：
+  - `waveform_parse.py`（199 行）—— **解析层**：格式探测（VCD/.vcd.gz/FST）、透明 gzip 流式解压、可选 `fst2vcd` 转译、`parse_vcd` 文本流解析器（标量/向量/裸未知向量，含 `#time` 后同行打包的多变化）、`_is_unknown` 值解析助手。纯解析，零诊断逻辑。
+  - `waveform_diag.py`（532 行）—— 诊断层：复位窗口 first-X、协议死锁扫描（AXI/AXI4-Stream/APB/AHB-Lite）、信号切片导出、`tool_diagnose_waveform` 入口；从 `waveform_parse` 导入解析符号。
+  - 全部 147 项测试通过，无行为变更——纯结构性拆分。
+
+### Note
+- 上一轮曾尝试同类拆分但因常量/助手跨文件纠缠导致 13 项测试失败而回退；本轮先用脚本精确分析解析区（68–233 行）的自包含性、确认无诊断符号泄漏后才执行，并修正了拆分后 `_is_unknown`/`_signal_index` 的归属。
+
 ## [1.14.0] — 跨版本 QoR 回归对比（compare_qor）
 
 ### Added
