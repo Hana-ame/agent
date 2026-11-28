@@ -16,6 +16,7 @@ from .repo_indexer import tool_index_repo, tool_resolve_deps
 from .result_normalizer import tool_normalize_sim_result
 from .stimulus_gen import tool_gen_stimulus
 from .protocol_checker import tool_check_protocol
+from .qor_compare import tool_compare_qor
 from .sandbox_copier import tool_copy_sandbox
 from .signoff_report import tool_signoff_report
 from .spec_scaffold import tool_scaffold_spec
@@ -394,6 +395,25 @@ TOOL_REGISTRY: Dict[str, Dict[str, Any]] = {
                 "out_json": {"type": "string"},
             },
             "required": ["requirements"],
+        },
+    },
+    "compare_qor": {
+        "fn": tool_compare_qor,
+        "description": (
+            "Cross-version QoR regression comparison: diff a baseline vs current VerificationReport and flag "
+            "overall-status flips, pass-rate drops, new failing checks, coverage regressions/floor violations, and "
+            "mutation-score drops. Fail-closed: a missing current artifact is a gap, never an implicit pass."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "baseline": {"type": "string"},
+                "current": {"type": "string"},
+                "cov_floor": {"type": "number"},
+                "mut_floor": {"type": "number"},
+                "out_json": {"type": "string"},
+            },
+            "required": ["baseline", "current"],
         },
     },
 }

@@ -2,6 +2,26 @@
 
 All notable changes to `fpga_toolbox` and its companion verification workbench are documented in this file.
 
+## [1.14.0] — 跨版本 QoR 回归对比（compare_qor）
+
+### Added
+- **新工具 `compare_qor`（第 24 个原子工具）**，落地 v1.0.0+ roadmap「跨版本 QoR 回归对比」：
+  - 对比一份 **baseline**（如上个已知良好 commit）与 **current** 的 VerificationReport，逐项标记质量回归：
+    - `Q001` overall_status 翻转（PASS→FAIL）；
+    - `Q002` pass-rate 下降；
+    - `Q003` 新增失败检查（baseline 通过、current 失败）；
+    - `Q004`/`Q005` 覆盖率下降 / 低于下限；
+    - `Q006`/`Q007` 变异得分下降 / 低于下限。
+  - **fail-closed**：缺 current 产物即报错，绝不当作隐式通过——与全工具箱反静默通过契约一致。
+  - `cov_floor` / `mut_floor` 可设下限门禁；`out_json` 落盘供 CI 消费。
+  - 纯 Python，消费工具箱自己写的 JSON 产物。
+
+### Changed
+- 版本号 `1.13.0` → `1.14.0`（`pyproject.toml` + `fpga_toolbox.__version__`）。工具总数 23 → 24。
+
+### Tests
+- 新增 `tests/test_qor_compare.py`（7 项）：状态翻转、pass-rate 下降、覆盖率/变异下降、下限违规、无变化→NO-REGRESSION、缺产物报错、注册检查。全套 147 项通过。
+
 ## [1.13.0] — 协议模型检测器（check_protocol，TLA+ 纳入契约校验）
 
 ### Added
