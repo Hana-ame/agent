@@ -161,6 +161,13 @@ class SVModuleParser:
                     idx += 1
                 elif v == "[":
                     cur_wexpr, cur_w, idx = self._parse_range(item, idx, params)
+                elif v in getattr(self, "typedefs", {}):
+                    # User typedef (struct packed / enum): resolve its real packed
+                    # width instead of silently defaulting to 1. width_expr carries
+                    # the typedef name so consumers can see the original type.
+                    tw = self._resolve_typedef_width(v)
+                    cur_wexpr, cur_w = v, (tw if tw is not None else 0)
+                    idx += 1
                 else:
                     break
             name_tok = None
@@ -208,6 +215,12 @@ class SVModuleParser:
 
     def parse_all(self) -> List[SVModuleAST]:
         mods: List[SVModuleAST] = []
+        # Collect user typedefs first so ports typed with a `struct packed` / `enum`
+        # typedef resolve to a real width instead of silently defaulting to 1
+        # (a wrong value that can mislead width-sensitive consumers). Without this
+        # a `req_t` port reported width=1, indistinguishable from a genuine 1-bit
+        # signal — the W012-class silent degradation the roadmap targets.
+        self.typedefs = self._collect_typedefs()
         while self.i < self.n:
             if self._adv().value != "module":
                 continue
@@ -236,6 +249,94 @@ class SVModuleParser:
             self._match("endmodule")
             mods.append(SVModuleAST(mod_name, self.file_path, params, tuple(ports), parser_backend="builtin"))
         return mods
+
+    # ---------------------------------------------------------------- typedefs
+
+    def _collect_typedefs(self) -> Dict[str, Dict[str, int]]:
+        """Scan the whole token stream for `typedef struct packed {...} name;` and
+        `typedef enum logic [N:0] {...} name;`, recording each type's packed width.
+
+        width=0 means "typedef present but width not statically determinable"
+        (e.g. enum without a packed range) — reported as unknown, NOT 1.
+        """
+        tds: Dict[str, Dict[str, int]] = {}
+        i = 0
+        toks = self.tokens
+        n = len(toks)
+        while i < n:
+            if toks[i].value != "typedef":
+                i += 1
+                continue
+            # typedef <kind> ... { members } name ;   OR   typedef <base> [N:0] name;
+            j = i + 1
+            if j < n and toks[j].value in ("struct", "enum"):
+                kind = toks[j].value
+                # advance to the opening brace of the member/enum list
+                k = j + 1
+                while k < n and toks[k].value != "{":
+                    # packed dimension [N:0] on an enum: if present and resolvable,
+                    # the enum's width is N-0+1 and we can skip the member scan.
+                    k += 1
+                if k >= n:
+                    i += 1
+                    continue
+                # parse balanced braces
+                depth = 0
+                start = k
+                while k < n:
+                    if toks[k].value == "{":
+                        depth += 1
+                    elif toks[k].value == "}":
+                        depth -= 1
+                        if depth == 0:
+                            break
+                    k += 1
+                members = toks[start + 1:k]
+                # the typedef name follows the closing brace
+                name = toks[k + 1].value if k + 1 < n else ""
+                if kind == "struct":
+                    tds[name] = {"kind": "struct", "width": self._packed_struct_width(members)}
+                else:  # enum
+                    tds[name] = {"kind": "enum", "width": self._enum_width(j, k, toks, n)}
+                i = k + 1
+                continue
+            i += 1
+        return tds
+
+    def _packed_struct_width(self, member_toks: List[SVToken]) -> int:
+        """Sum the packed widths of a struct's members; 0 if any is indeterminable."""
+        total = 0
+        params: Dict[str, int] = {}
+        for item in self._split_top(member_toks, sep=";"):
+            # each member: <type> [N:0] name (, name)* ;
+            idx, found_range = 0, False
+            while idx < len(item):
+                if item[idx].value == "[":
+                    _, w, idx = self._parse_range(item, idx, params)
+                    total += w
+                    found_range = True
+                    continue
+                idx += 1
+            if not found_range:
+                # a member with no packed range (e.g. `logic a`) is 1 bit
+                total += 1
+        return total
+
+    def _enum_width(self, j: int, close_brace: int, toks: List[SVToken], n: int) -> int:
+        """Enum width: from an explicit packed base range `[N:0]`, else 0 (unknown)."""
+        # scan tokens between `enum` (j) and the base type's `{` for a [N:0]
+        for k in range(j + 1, close_brace):
+            if toks[k].value == "[":
+                _, w, _ = self._parse_range(toks, k, {})
+                return w
+        return 0
+
+    def _resolve_typedef_width(self, type_name: str) -> Optional[int]:
+        td = self.typedefs.get(type_name)
+        if td is None:
+            return None
+        w = td.get("width", 0)
+        return w if w > 0 else 0
 
 
 def parse_builtin(rtl_path: Path) -> List[SVModuleAST]:

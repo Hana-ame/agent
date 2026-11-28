@@ -46,6 +46,22 @@ module dut_iface (
 endmodule
 """
 
+RTL_TYPEDEF = """
+typedef struct packed { logic [7:0] addr; logic valid; } req_t;
+typedef struct packed { logic [31:0] data; } word_t;
+typedef enum logic [1:0] { IDLE, RUN, DONE } state_t;
+typedef enum { A, B } naked_t;
+module dut_typedef (
+    input  req_t      req,
+    input  word_t     w,
+    input  state_t    st,
+    input  naked_t    nk,
+    input  logic      clk,
+    output logic [7:0] q
+);
+endmodule
+"""
+
 
 def _by_name(mods):
     return {m.name: m for m in mods}
@@ -131,3 +147,35 @@ def test_backend_agreement_when_slang_available(tmp_path: Path):
                 assert slang[mname].parameters[pname] == bval, (
                     f"parameter {pname} diverges: builtin={bval} slang={slang[mname].parameters[pname]}"
                 )
+
+
+def test_builtin_resolves_typedef_struct_enum_width(tmp_path: Path):
+    """v0.9.0: `struct packed` / `enum` typedef ports must resolve to real widths.
+
+    Previously a typedef'd port (req_t / state_t) silently defaulted to width=1 --
+    a *wrong* value indistinguishable from a genuine 1-bit signal. Now:
+      * struct packed  -> sum of member widths (req_t = 8 + 1 = 9)
+      * enum [N:0]     -> the packed range width (state_t = 2)
+      * enum w/o range -> 0 (unknown), NOT 1
+    """
+    p = tmp_path / "dut_typedef.sv"
+    p.write_text(RTL_TYPEDEF, encoding="utf-8")
+    mods = _by_name(parse_builtin(p))
+    ports = {pt.name: pt for pt in mods["dut_typedef"].ports}
+    assert ports["req"].width == 9    # struct packed {logic[7:0]; logic} = 9
+    assert ports["w"].width == 32     # struct packed {logic[31:0]} = 32
+    assert ports["st"].width == 2     # enum logic [1:0] = 2
+    assert ports["nk"].width == 0     # naked enum -> unknown, not 1
+    assert ports["clk"].width == 1    # plain logic scalar still 1
+    assert ports["q"].width == 8      # explicit [7:0] unchanged
+
+
+def test_builtin_typedef_does_not_lie_as_1(tmp_path: Path):
+    """Regression guard: a typedef port must never report the misleading width=1."""
+    p = tmp_path / "dut_typedef.sv"
+    p.write_text(RTL_TYPEDEF, encoding="utf-8")
+    mods = _by_name(parse_builtin(p))
+    for pt in mods["dut_typedef"].ports:
+        if pt.width_expr in ("req_t", "w", "state_t", "naked_t"):
+            # width_expr keeps the typedef name; width must match the real packed size
+            assert pt.width != 1 or pt.name == "clk", (pt.name, pt.width_expr, pt.width)

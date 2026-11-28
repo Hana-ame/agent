@@ -25,6 +25,7 @@ All notable changes to `fpga_toolbox` and its companion verification workbench a
 ### Fixed
 - **重叠算子重复匹配产生非法 `x <== y;` / `x >== y;` 变异**（`suggest_mutations._iter_operator_candidates`）。单字符算子 `<`/`>` 会命中双字符算子 `<=`/`>=` 的首字符，把 `<` 翻成 `<=` 得到 `<==`——这是语法错误而非有用的边界变异。修复：按算子长度降序匹配，长算子先「认领」其字符区间，短算子扫描时跳过已被认领的区间。同时让「参数化枚举类型 `typedef enum logic [1:0] {...}`」里的 packed 维度不再阻断状态字面量提取（此前 `enum\s*\w*\s*\{` 被 `[1:0]` 卡住，导致 FSM 类变异完全不生成）。
 - **`coverage.dat` 的 page 名大小写不统一导致指标归零**（`coverage_gate._parse_coverage_dat`）。Verilator 写 `page=Line`/`page=Toggle`（首字母大写），但门禁按小写 `line` 查找，全部 MISSING。修复：解析时统一转小写。
+- **typedef 端口宽度静默谎报为 1**（`core/builtin_parser.py`，v0.9.0「SV 高级语法」项）。`struct packed` / `enum` typedef 端口（`req_t` / `state_t`）此前一律默认 width=1——这是个**错误的值**，且与真正的 1 位信号无法区分，会误导宽度敏感的消费逻辑（属 W012 类静默退化）。修复：解析前先扫描全文件收集 `typedef struct packed {...}` / `typedef enum [N:0] {...}`，端口遇到已知 typedef 时解析其真实 packed 宽度（struct = 成员宽度之和，enum = packed range 宽度，无 range 的裸 enum = 0 表示未知而非谎报 1），`width_expr` 保留原 typedef 名以便溯源。实测：`req_t{logic[7:0];logic}` → 9、`word_t{logic[31:0]}` → 32、`enum logic[1:0]` → 2、裸 enum → 0。新增 2 项契约测试守护。
 
 ### Changed
 - 版本号 `0.8.0` → `0.9.0`（`pyproject.toml` + `fpga_toolbox.__version__`）。
