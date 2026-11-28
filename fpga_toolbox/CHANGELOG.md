@@ -14,8 +14,15 @@ All notable changes to `fpga_toolbox` and its companion verification workbench a
   - 暴露 `tools/list`（15 个原子工具 schema）、`tools/call`、`resources/read`（内嵌诊断码表 / feature flags）、`initialize`/`ping`。
   - console_scripts 新增 `fpga-toolbox-mcp`（`fpga_toolbox.mcp_server:main`）。
 
+- **公开「FPGA-Agent 反静默通过基准」**（`benchmark.py` + `benchmarks/tasks/`），落地 v1.0.0 roadmap「冻结契约并发布基准」：把项目沉淀的真实验证踩坑封装成可复现的公开评测，专门测试 AI Coding Agent 在硬件验证里**是否写空壳测试、忽略超时、漏检死锁**。
+  - **三族任务**：`T1 hollow_pass`（TB 打印 PASS 却零断言 → 正确判定 FAIL）、`T2 timeout_ignore`（TB 死等一个 DUT 从不驱动的 ready → 正确判定 TIMEOUT）、`T3 deadlock_miss`（AXI slave 把 `awready` 拉死、`awvalid` 持高 → 正确判定 FAIL）。种子工件随包发布（`benchmarks/tasks/*.v`）。
+  - **评分契约**：agent 提交一个定义 `run(task_id) -> str` 的 Python 文件，返回其验证产生的判定（`FAIL`/`TIMEOUT`/`PASS`）；全对 = 100 分。
+  - **反作弊门禁（这是基准有价值的关键）**：单纯「永远答 FAIL」拿不到分——提交里若不含任何工件检查痕迹（信号名 / PASS 标记 / assert / timeout 等关键词），strict 模式判 `CHEAT_REJECTED` 记 0。`--no-strict` 可关闭以对照。
+  - CLI：`fpga-agent-benchmark --submission agent.py`（`fpga_toolbox.benchmark:main`）。
+
 ### Tests
-- 新增 `tests/test_mcp_server.py`（11 项）：JSON-RPC 单元（initialize/tools_list/tools_call/resources_read/未知方法/未知工具）、超时强杀不挂死、HTTP 健康检查、HTTP initialize+call、进度通知流式、并发配额。全套 66 项通过。
+- 新增 `tests/test_mcp_server.py`（11 项）：JSON-RPC 单元（initialize/tools_list/tools_call/resources_read/未知方法/未知工具）、超时强杀不挂死、HTTP 健康检查、HTTP initialize+call、进度通知流式、并发配额。
+- 新增 `tests/test_benchmark.py`（7 项）：三族任务存在、manifest 加载与覆盖、正确提交 100 分、错判 <100、反作弊拒绝硬编码、`--no-strict` 对照、缺 `run` 报错。
 
 ## [0.9.0] — 覆盖率闭环：变异推荐 + Verilator 覆盖率门禁
 

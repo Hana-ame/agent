@@ -17,9 +17,11 @@ dev = ["ruff>=0.6"]
 [project.scripts]
 fpga-toolbox = "fpga_toolbox.cli:main"
 fpga-toolbox-mcp = "fpga_toolbox.mcp_server:main"
+fpga-agent-benchmark = "fpga_toolbox.benchmark:main"
 
 [tool.setuptools]
 packages = ["fpga_toolbox", "fpga_toolbox.core"]
+include-package-data = true
 
 # Ship the diagnostic-code table inside the wheel so
 # mcp_resources.diagnostic_codes() returns a full table after `pip install`.
