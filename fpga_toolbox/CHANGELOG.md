@@ -2,6 +2,21 @@
 
 All notable changes to `fpga_toolbox` and its companion verification workbench are documented in this file.
 
+## [1.0.0] — 生产级 MCP Server（Streamable HTTP + 进度推送 + 超时强杀）
+
+### Added
+- **MCP Server（`mcp_server.py`，第 15 个工具之外的新服务面）**，落地 v1.0.0 roadmap「生产级 MCP Server」：在原有 stdio 零依赖实现之上，新增可选的 **Streamable HTTP 传输**、**MCP notifications/progress 进度推送**，以及多并发 Agent 会话下的**沙箱配额与超时强杀机制**。
+  - **双传输**：`--http`（默认，`POST /mcp` 接收 JSON-RPC、以 ndjson 分块流式返回；`GET /healthz` 健康检查）与 `--stdio`（stdin/stdout 上的换行分隔 JSON-RPC，经典本地零网络模式）。
+  - **进度推送**：`tools/call` 传 `_progress=True` 时，长跑工具（run_sim / run_mutation）会按 `progress_interval_sec` 周期推送 `notifications/progress`，客户端看到心跳而非超时；worker 结束即停（`stop` Event），不会在结果之后继续往 chunked 响应里写、导致客户端挂死。
+  - **超时强杀**：每次调用有 `_timeout_sec` 预算（默认 600s），超时返回结构化 `ERR_TIMEOUT`（-32000）并放弃该调用，**绝不挂死服务**。
+  - **并发配额**：信号量上限（默认 4），满载时快速返回 `ERR_OVERLOADED`（-32001）而非无界排队。
+  - **零第三方依赖**：HTTP 层用标准库 `http.server` + `ThreadingHTTPServer`，JSON-RPC 手写，`pip install fpga-toolbox` 即够。
+  - 暴露 `tools/list`（15 个原子工具 schema）、`tools/call`、`resources/read`（内嵌诊断码表 / feature flags）、`initialize`/`ping`。
+  - console_scripts 新增 `fpga-toolbox-mcp`（`fpga_toolbox.mcp_server:main`）。
+
+### Tests
+- 新增 `tests/test_mcp_server.py`（11 项）：JSON-RPC 单元（initialize/tools_list/tools_call/resources_read/未知方法/未知工具）、超时强杀不挂死、HTTP 健康检查、HTTP initialize+call、进度通知流式、并发配额。全套 66 项通过。
+
 ## [0.9.0] — 覆盖率闭环：变异推荐 + Verilator 覆盖率门禁
 
 ### Added

@@ -1,4 +1,4 @@
-# fpga_toolbox v0.9.0 — 融合版 AI Agent FPGA 验证工具箱
+# fpga_toolbox v1.0.0 — 融合版 AI Agent FPGA 验证工具箱
 
 将 **`fpga_toolbox`** 的 AI Agent / MCP 控制面与 **`agent/verilog`** 沉淀出的硬件验证与反静默通过护栏融为一体：
 
@@ -35,3 +35,18 @@ python3 tests/test_fusion_and_cross_repo.py
 python3 -m fpga_toolbox audit_harness
 python3 -m fpga_toolbox list
 ```
+
+## MCP Server（v1.0.0）
+
+把 15 个原子工具暴露给任意 MCP 客户端（Claude Desktop / Cursor / 自建 Agent）：
+
+```bash
+# Streamable HTTP（默认，带进度推送 + 超时强杀 + 并发配额）
+fpga-toolbox-mcp --http --port 8765
+#   POST /mcp   JSON-RPC（ndjson 流式返回）
+#   GET  /healthz
+# stdio（本地零网络）
+fpga-toolbox-mcp --stdio
+```
+
+长跑工具传 `"_progress": true` 会推送 `notifications/progress`；每次调用有 `_timeout_sec` 硬预算（超时返回 `ERR_TIMEOUT`，绝不挂死服务）；并发上限 `--concurrency`（满载返回 `ERR_OVERLOADED`）。零第三方依赖。
