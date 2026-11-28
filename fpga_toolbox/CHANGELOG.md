@@ -2,6 +2,17 @@
 
 All notable changes to `fpga_toolbox` and its companion verification workbench are documented in this file.
 
+## [1.9.0] — 形式化反例 → 复现波形（formal_verify out_vcd）
+
+### Added
+- **`formal_verify` 新增 `out_vcd` 参数**，落地 Phase 2 roadmap「形式化反例可直接转成复现波形」：
+  - 用 Yosys `sat -dump_vcd` 把反例直接写成 VCD；`formal_verify` 失败时该 VCD 就是**复现波形**，可直接喂给 `diagnose_waveform` 看失败时序——打通「形式化 → 复现 → 诊断」闭环。
+  - 只有 BMC / induction base case 才可能失败，因此 `-dump_vcd` 仅在该模式下有意义（induction 全时间证明通过时不产生反例）。
+  - 结果 `data.out_vcd` 指向 VCD，`note` 提示喂给 `diagnose_waveform`。registry schema 同步 `out_vcd`。
+
+### Tests
+- 新增 1 项（并入 `tests/test_golden_model.py`）：FALSE 属性 BMC 失败时 `out_vcd` 落盘且 `diagnose_waveform` 能解析（≥1 信号）。全套 131 项通过。
+
 ## [1.8.0] — 规格脚手架 + 校验（scaffold_spec）
 
 ### Added

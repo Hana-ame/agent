@@ -120,3 +120,29 @@ def test_registered():
 def test_missing_spec_is_error():
     r = tool_gen_golden_model("/no/such/spec.json")
     assert r["ok"] is False
+
+# ------------------------------------- formal counterexample -> VCD (v1.9.0)
+
+
+def test_formal_cex_dumps_vcd(tmp_path: Path):
+    """A FAILED formal proof with out_vcd must emit a VCD that diagnose_waveform can read."""
+    import shutil
+    if not shutil.which("yosys"):
+        pytest.skip("yosys not installed")
+    from fpga_toolbox.formal_backend import tool_formal_verify
+    from fpga_toolbox.waveform_diag import tool_diagnose_waveform
+
+    rtl = tmp_path / "cex.sv"
+    rtl.write_text(
+        "module cex(input logic clk, input logic rst_n, input logic en, "
+        "input logic [3:0] d, output logic [3:0] y);\n"
+        "  always_ff @(posedge clk or negedge rst_n) if (!rst_n) y <= 0; else if (en) y <= d;\n"
+        "  always @(posedge clk) assert (y == 4'd15);\n"
+        "endmodule\n", encoding="utf-8")
+    vcd = tmp_path / "cex.vcd"
+    r = tool_formal_verify(str(rtl), mode="bmc", maxsteps=6, out_vcd=str(vcd))
+    assert r["data"]["verdict"] == "FAILED"
+    assert vcd.is_file() and vcd.stat().st_size > 0
+    # the counterexample VCD is a real waveform the diagnostic tool accepts
+    d = tool_diagnose_waveform(str(vcd))
+    assert d["ok"] is True and d["data"]["signal_count"] >= 1

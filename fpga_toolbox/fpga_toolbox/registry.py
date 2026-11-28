@@ -255,6 +255,7 @@ TOOL_REGISTRY: Dict[str, Dict[str, Any]] = {
                 "top": {"type": "string"},
                 "timeout_sec": {"type": "integer"},
                 "out_json": {"type": "string"},
+                "out_vcd": {"type": "string"},
             },
             "required": ["rtl_file"],
         },

@@ -89,6 +89,7 @@ def _run_yosys_sat(
     maxsteps: int,
     top: Optional[str],
     timeout_sec: int,
+    cex_vcd: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Build and run a Yosys script; parse the SAT/SMT verdict."""
     yosys = shutil.which("yosys")
@@ -99,6 +100,14 @@ def _run_yosys_sat(
     # async2sync is REQUIRED: yosys `sat` cannot import $adff (async-reset FF)
     # cells, so an async-reset design would otherwise error out.
     sat_args = ["-seq", str(maxsteps)] if mode == "bmc" else ["-tempinduct", "-maxsteps", str(maxsteps)]
+    # -dump_vcd <file> makes yosys write the counterexample as a VCD, closing the
+    # roadmap Phase 2 link "形式化反例可直接转成复现波形". Only meaningful when a
+    # proof can fail (BMC / induction base case).
+    vcd_line = ""
+    if cex_vcd:
+        vcd_path = Path(cex_vcd)
+        vcd_path.parent.mkdir(parents=True, exist_ok=True)
+        vcd_line = f" -dump_vcd {vcd_path.resolve()}"
     rtl_arg = str(rtl_file.resolve())
     script = (
         f"read_verilog -formal -sv {rtl_arg}\n"
@@ -106,7 +115,7 @@ def _run_yosys_sat(
         + "prep\n"
         + "async2sync\n"
         + "flatten\n"
-        + "sat -verify -prove-asserts " + " ".join(sat_args) + "\n"
+        + "sat -verify -prove-asserts " + " ".join(sat_args) + vcd_line + "\n"
     )
     with tempfile.TemporaryDirectory(prefix="fpga_formal_") as td:
         s = Path(td) / "proof.ys"
@@ -183,6 +192,7 @@ def tool_formal_verify(
     top: Optional[str] = None,
     timeout_sec: int = 300,
     out_json: Optional[str] = None,
+    out_vcd: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Run a lightweight formal proof (BMC or k-induction) over ``rtl_file``'s
     embedded SVA/assert/assume properties via Yosys ``sat``."""
@@ -225,7 +235,7 @@ def tool_formal_verify(
                                      "before running formal verification."}],
         )
 
-    res = _run_yosys_sat(p, mode, maxsteps, top, timeout_sec)
+    res = _run_yosys_sat(p, mode, maxsteps, top, timeout_sec, cex_vcd=out_vcd)
     verdict = _parse_verdict(res, mode)
 
     data: Dict[str, Any] = {
@@ -241,6 +251,12 @@ def tool_formal_verify(
         "note": verdict.get("note"),
         "yosys_log_tail": (res.get("log") or "")[-3000:],
     }
+    # A counterexample VCD is the reproduction waveform -- feed it straight into
+    # diagnose_waveform to see the failing timing (roadmap: 反例 -> 复现波形).
+    if out_vcd and Path(out_vcd).is_file():
+        data["out_vcd"] = str(Path(out_vcd).resolve())
+        data["note"] = (verdict.get("note") or "") + \
+            " Counterexample dumped to VCD; feed into diagnose_waveform to view failing timing."
     if out_json:
         op = Path(out_json)
         op.parent.mkdir(parents=True, exist_ok=True)
