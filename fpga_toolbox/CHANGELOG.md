@@ -2,6 +2,22 @@
 
 All notable changes to `fpga_toolbox` and its companion verification workbench are documented in this file.
 
+## [1.13.0] — 协议模型检测器（check_protocol，TLA+ 纳入契约校验）
+
+### Added
+- **新工具 `check_protocol`（第 23 个原子工具）**，落地 Phase 4 roadmap「把 `web_tools/protocol-editor.html` 导出的 TLA+ 模型纳入同一套契约校验流程」：
+  - 用 **Python 有界 BFS**（Mini-TLC 的等价实现）模型检测 protocol-editor 导出的 JSON 协议：遍历启用的规则，报告反例（含失败 cycle / 信号 / 值）。
+  - 支持的规则类型：`HANDSHAKE_STABLE`（valid && !ready 期间 payload 不得变化）、`RESP_TIMEOUT`（请求握手后 max_cycles 内必须有响应）、`RESET_SAFE`（复位期间目标信号必须为 0）、`IMPLICATION`（前件高则后件必高）。
+  - **fail-closed**：任何违规即失败并给出反例；纯 Python，无需仿真器 / 无需浏览器，可在 CI 里 headless 跑。
+  - `depth` / `seed` / `samples` 可调；同 seed 可复现反例。
+  - 这把 protocol-editor 的 TLA+/Mini-TLC 模型与工具箱的 `signoff_report` 证据链打通。
+
+### Changed
+- 版本号 `1.12.0` → `1.13.0`（`pyproject.toml` + `fpga_toolbox.__version__`）。工具总数 22 → 23。
+
+### Tests
+- 新增 `tests/test_protocol_checker.py`（6 项）：IMPLICATION 违规、RESET_SAFE 违规、干净协议通过（无误报）、signal/rule 计数、注册检查、缺文件报错。全套 140 项通过。
+
 ## [1.12.0] — 原生 SPI 协议识别（extract_interfaces）
 
 ### Added

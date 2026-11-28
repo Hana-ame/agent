@@ -15,6 +15,7 @@ from .mutation_runner import tool_run_mutation
 from .repo_indexer import tool_index_repo, tool_resolve_deps
 from .result_normalizer import tool_normalize_sim_result
 from .stimulus_gen import tool_gen_stimulus
+from .protocol_checker import tool_check_protocol
 from .sandbox_copier import tool_copy_sandbox
 from .signoff_report import tool_signoff_report
 from .spec_scaffold import tool_scaffold_spec
@@ -331,6 +332,26 @@ TOOL_REGISTRY: Dict[str, Dict[str, Any]] = {
                 "out_json": {"type": "string"},
             },
             "required": ["spec"],
+        },
+    },
+    "check_protocol": {
+        "fn": tool_check_protocol,
+        "description": (
+            "Bounded model-check a protocol-editor JSON export (the web_tools/protocol-editor.html 'protocol' "
+            "object) in Python: bounded BFS over the enabled rules (HANDSHAKE_STABLE, RESP_TIMEOUT, RESET_SAFE, "
+            "IMPLICATION), reporting counterexamples with the failing cycle/signal. This is the roadmap's "
+            "'TLA+ / Mini-TLC model纳入同一套契约校验' link. Fail-closed: any violation is a failure."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "protocol_json": {"type": "string"},
+                "depth": {"type": "integer"},
+                "seed": {"type": "integer"},
+                "samples": {"type": "integer"},
+                "out_json": {"type": "string"},
+            },
+            "required": ["protocol_json"],
         },
     },
     "scaffold_spec": {
