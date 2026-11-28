@@ -163,3 +163,27 @@ def test_extract_interfaces_detects_i2c_and_uart(tmp_path: Path):
     # Two-wire protocols have no master/slave sense -> honest "unknown".
     assert protos["i2c"]["role"] == "unknown"
     assert protos["uart"]["role"] == "unknown"
+
+
+# ----------------------------------- native SPI detection (v1.12.0)
+
+
+def test_extract_interfaces_detects_spi(tmp_path: Path):
+    """Phase 3: SPI (sclk + cs_n + mosi + miso) is a native protocol; role=unknown."""
+    from fpga_toolbox.core.sv_parser import parse_sv_file
+    from fpga_toolbox.iface_extractor import classify_module
+
+    rtl = tmp_path / "spi.sv"
+    rtl.write_text(
+        "module spi_slave(input wire clk, input wire spi_sclk, input wire spi_cs_n,\n"
+        "  input wire spi_mosi, output wire spi_miso);\n"
+        "  assign spi_miso = spi_mosi;\n"
+        "endmodule\n", encoding="utf-8")
+    mods = parse_sv_file(rtl)
+    r = classify_module(mods[0])
+    protos = {i["protocol"]: i for i in r.get("interfaces", [])}
+    assert "spi" in protos, list(protos)
+    assert {"sclk", "cs_n", "mosi", "miso"} <= set(protos["spi"]["port_map"])
+    assert protos["spi"]["missing_signals"] == []
+    # mosi/miso sense is direction-dependent -> honest "unknown"
+    assert protos["spi"]["role"] == "unknown"

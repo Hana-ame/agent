@@ -2,6 +2,20 @@
 
 All notable changes to `fpga_toolbox` and its companion verification workbench are documented in this file.
 
+## [1.12.0] — 原生 SPI 协议识别（extract_interfaces）
+
+### Added
+- **`extract_interfaces` 新增 SPI 原生协议识别**，补齐 `SUPPORTED_BRIDGES` 里 `spi→apb` 桥接涉及的总线：
+  - 四线 SPI：识别 `sclk` + `cs_n`（片选，低有效）+ `mosi` + `miso`（容忍 `_i`/`_o` 方向后缀）。
+  - **诚实报告 role**：`mosi`/`miso` 的主出/从出语义依赖方向，无法从单根线方向推导，故报 `role: unknown` 而非误标。
+  - 这是 `extract_interfaces` 支持的第 7 种原生总线协议（`axi4_lite` / `axi4_stream` / `apb` / `wishbone` / `spi` / `i2c` / `uart`）。
+
+### Changed
+- 版本号 `1.11.0` → `1.12.0`（`pyproject.toml` + `fpga_toolbox.__version__`）。工具总数保持 22。
+
+### Tests
+- 新增 1 项（并入 `tests/test_coi_trace.py`）：含 SPI 四线（`sclk`+`cs_n`+`mosi`+`miso`）的 RTL 识别为 `protocol=spi`、`missing_signals=[]`、`role` 诚实为 `unknown`。全套 134 项通过。
+
 ## [1.11.0] — 原生 I2C / UART 协议识别（extract_interfaces）
 
 ### Added

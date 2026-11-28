@@ -84,6 +84,16 @@ _UART_PATS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     ("rxd", re.compile(r"(?:^|_)u?art?_?rxd?$", re.I)),
 )
 
+# SPI (four-wire): sclk/spi_sclk clock + cs_n chip-select (active low), plus
+# mosi/miso data. mosi/miso are direction-dependent (master-out vs slave-out), so
+# role is reported unknown rather than guessed from a single wire's direction.
+_SPI_PATS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
+    ("sclk",  re.compile(r"(?:^|_)spi?_?(?:sclk|sck|clk)(?:_i|_o)?$", re.I)),
+    ("cs_n",  re.compile(r"(?:^|_)spi?_?(?:cs|ss)(?:_n)?(?:_i|_o)?$", re.I)),
+    ("mosi",  re.compile(r"(?:^|_)spi?_?mosi(?:_i|_o)?$", re.I)),
+    ("miso",  re.compile(r"(?:^|_)spi?_?miso(?:_i|_o)?$", re.I)),
+)
+
 # Clock / reset naming. Anchored, so ``reset_done`` or ``clk_div2`` never match,
 # while every common prefix style (``s_axi_aresetn``, ``i_rst_n``, ``core_clk``) does.
 _CLK_RE = re.compile(r"^(?:[a-z0-9]+_)*(?:[aps]?clk|clock)$", re.I)
@@ -159,6 +169,7 @@ def classify_module(mod: SVModuleAST) -> Dict[str, Any]:
         ("axi4_stream", _AXIS_PATS, 2),
         ("apb", _APB_PATS, 4),
         ("wishbone", _WB_PATS, 4),
+        ("spi", _SPI_PATS, 3),
         ("i2c", _I2C_PATS, 2),
         ("uart", _UART_PATS, 2),
     ):
@@ -198,11 +209,18 @@ def classify_module(mod: SVModuleAST) -> Dict[str, Any]:
                 v_port = sigs.get("txd")
                 req = ("txd", "rxd")
                 aw_p, dw_p = None, None
+            elif proto == "spi":
+                # Four-wire SPI: sclk + cs_n + mosi/miso. mosi/miso sense is
+                # direction-dependent (master-out vs slave-out), so role is
+                # reported unknown rather than guessed from one wire.
+                v_port = sigs.get("cs_n") or sigs.get("sclk")
+                req = ("sclk", "cs_n", "mosi", "miso")
+                aw_p, dw_p = None, None
             else:
                 v_port = sigs.get("tvalid")
                 req = ("tdata", "tvalid", "tready")
                 aw_p, dw_p = None, sigs.get("tdata")
-            if proto in ("i2c", "uart"):
+            if proto in ("i2c", "uart", "spi"):
                 # Two-wire protocols have no master/slave sense derivable from a
                 # single port direction (I2C sda is bidirectional; UART is
                 # point-to-point), so report "unknown" rather than mislabeling.
