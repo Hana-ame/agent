@@ -2,6 +2,21 @@
 
 All notable changes to `fpga_toolbox` and its companion verification workbench are documented in this file.
 
+## [1.7.0] — 黄金参考模型 / Oracle（gen_golden_model，双盲分离）
+
+### Added
+- **新工具 `gen_golden_model`（第 21 个原子工具）**，落地 Phase 4 roadmap「从规格自动合成黄金参考模型（Golden Reference Model / Python Scoreboard）」，并直接攻坚 roadmap 标为 #1 的结构难题——**Oracle 难题（规格二义性）**：
+  - 核心原则 **双盲分离**：参考模型**只从规格**（`regfile_spec` JSON）合成，**绝不读取待测 RTL**。若让 Agent 读 RTL 反推预期，就会把 RTL 里的 Bug 当成正确行为测绿。
+  - 建模语义（全部由规格推导，非 RTL）：`reset` → 各寄存器返回声明复位值；`write`（RW/WO）只改 write-mask 内的位、RO/RSVD 位 sticky；`write`（W1C）写 1 清零；`write`（W1S）写 1 置位；`write`（RO/RSVD）整体忽略；`read` 返回当前建模值；非法地址 → ERROR。
+  - 产出**独立、可审计**的 Python scoreboard 模块（`out_py`），reviewer 几行就能看清「规格推导的期望行为」。
+  - 纯 Python，无需仿真器、无需访问 RTL。
+
+### Changed
+- 版本号 `1.6.0` → `1.7.0`（`pyproject.toml` + `fpga_toolbox.__version__`）。工具总数 20 → 21。
+
+### Tests
+- 新增 `tests/test_golden_model.py`（9 项）：复位值、RW write-mask sticky、RO 写忽略、W1C 清零、W1S 置位、非法地址 ERROR、emitted scoreboard 可 import 且语义一致、注册检查、缺 spec 报错。全套 122 项通过。
+
 ## [1.6.0] — 受约束随机激励生成器（gen_stimulus，CRV）
 
 ### Added

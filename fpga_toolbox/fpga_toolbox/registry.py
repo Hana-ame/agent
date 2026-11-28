@@ -9,6 +9,7 @@ from .assertion_audit import tool_audit_assertions
 from .coi_trace import tool_trace_cone
 from .coverage_gate import tool_coverage_gate
 from .formal_backend import tool_formal_verify
+from .golden_model import tool_gen_golden_model
 from .iface_extractor import tool_extract_interfaces
 from .mutation_runner import tool_run_mutation
 from .repo_indexer import tool_index_repo, tool_resolve_deps
@@ -309,6 +310,23 @@ TOOL_REGISTRY: Dict[str, Dict[str, Any]] = {
                 "n_transactions": {"type": "integer"},
                 "out_sv": {"type": "string"},
                 "out_manifest": {"type": "string"},
+            },
+            "required": ["spec"],
+        },
+    },
+    "gen_golden_model": {
+        "fn": tool_gen_golden_model,
+        "description": (
+            "Golden Reference Model / Oracle synthesized from a register spec. Dual-blind: reads ONLY the spec, "
+            "never the RTL under test, so an RTL bug cannot be mistaken for correct behavior. Models reset/write "
+            "(RW/WO/W1C/W1S/RO/RSVD with write-masks) /read semantics and emits a standalone Python scoreboard."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "spec": {"type": "string"},
+                "out_py": {"type": "string"},
+                "out_json": {"type": "string"},
             },
             "required": ["spec"],
         },
