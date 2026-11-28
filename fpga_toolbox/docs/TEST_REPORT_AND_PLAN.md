@@ -1,5 +1,13 @@
 # 全工具测试结果与待实机验证方案（v0.5.0）
 
+> **⚠️ 历史文档（v0.5.0）**：本报告记录的是 **v0.5.0 时期**（12 个原子工具）的实测结果，仅作历史存档。
+> 当前版本已演进到 **v1.16.0（24 个原子工具）**，新增了 `diagnose_waveform` / `suggest_mutations` /
+> `coverage_gate` / `formal_verify` / `trace_cone` / `audit_assertions` / `gen_stimulus` /
+> `gen_golden_model` / `scaffold_spec` / `signoff_report` / `check_protocol` / `compare_qor` 等
+> 12 个工具，并接入了原生 Wishbone / I2C / UART / SPI 协议识别。
+> 当前权威测试入口见仓库 `tests/` 目录（`python3 -m pytest tests/`）与 `README.md`；
+> 本文件中的工具数量、命令与结论**不适用于当前版本**。
+
 ## 一、已完成实测的工具与产物汇总
 
 测试环境：Linux 沙箱 · Python 3.11.2 · PyYAML 6.0 · `stdbuf` 可用（离线环境，无 Verilator / slang / cocotb / ruff 二进制）。

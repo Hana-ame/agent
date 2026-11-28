@@ -498,7 +498,7 @@ All notable changes to `fpga_toolbox` and its companion verification workbench a
   - `test_slang_backend_real_rtl`（7 项检查）：锁死 slang 后端在真实 RTL 上的生效、无静默回退、W013 可见性；
   - `test_emit_testbench_error_paths`（5 项检查）：锁死两条错误路径都给出清晰信息而非 cryptic KeyError。
 
-## [0.5.0] - 2026-11-22
+## [0.5.0] — 融合版基线（2026-11-22）
 
 ### Added
 - **4 个新原子工具（总数由 8 个扩展至 12 个）**：
@@ -526,5 +526,5 @@ All notable changes to `fpga_toolbox` and its companion verification workbench a
 - `visual_renderer.py`：内置 HTML 标签平衡与规则行数一致性自检（`W050/W051`），并渲染覆盖率与变异摘要。
 - `.github/workflows/ci.yml` 与 `pyproject.toml`：升级至 `0.5.0`，新增跨库回归测试与 `audit_harness` CI 门槛，并在 ruff 配置中排除 `examples/` 参考靶场。
 
-## [0.4.0] - Prior Baseline
+## [0.4.0] — 历史基线（Prior Baseline）
 - 原始 `hana-ame/fpga_toolbox` 8 个原子工具、MCP Schema 导出、CLI 三层入口与沙箱防误删契约。
