@@ -179,3 +179,61 @@ def test_builtin_typedef_does_not_lie_as_1(tmp_path: Path):
         if pt.width_expr in ("req_t", "w", "state_t", "naked_t"):
             # width_expr keeps the typedef name; width must match the real packed size
             assert pt.width != 1 or pt.name == "clk", (pt.name, pt.width_expr, pt.width)
+
+
+# --------------------------------- SV advanced-syntax expansion (Phase 3)
+
+
+RTL_ADV = """\
+typedef struct packed { logic [7:0] addr; logic valid; } req_t;
+typedef enum logic [1:0] { IDLE, RUN, DONE } state_t;
+module gen_blk #(parameter int N = 4)(
+    input  logic clk,
+    input  logic [N-1:0] d,
+    output logic [N-1:0] q
+);
+  logic [N-1:0] tmp;
+  genvar i;
+  generate
+    for (i = 0; i < N; i = i + 1) begin : gblk
+      assign q[i] = d[i];
+    end
+  endgenerate
+endmodule
+
+module adv(
+    input  req_t    req,     // struct packed port -> width 9
+    input  state_t  st,      // enum port -> width 2
+    axi_if.slave    b,       // interface modport
+    input  logic    clk,
+    output logic [7:0] q
+);
+endmodule
+"""
+
+
+def test_generate_block_parsed_without_regression(tmp_path: Path):
+    """A `generate for` block must not break module/param/port extraction."""
+    p = tmp_path / "gen_blk.sv"
+    p.write_text(RTL_ADV, encoding="utf-8")
+    mods = {m.name: m for m in parse_builtin(p)}
+    assert "gen_blk" in mods
+    ports = {pt.name: pt.width for pt in mods["gen_blk"].ports}
+    # parameterized widths resolve through N=4
+    assert ports["d"] == 4 and ports["q"] == 4 and ports["clk"] == 1
+
+
+def test_struct_enum_modport_full_expansion(tmp_path: Path):
+    """Phase 3: struct packed / enum / interface modport must expand (no W012 degrade)."""
+    p = tmp_path / "adv.sv"
+    p.write_text(RTL_ADV, encoding="utf-8")
+    mods = {m.name: m for m in parse_builtin(p)}
+    ports = {pt.name: pt for pt in mods["adv"].ports}
+    # struct packed -> packed width = sum of members
+    assert ports["req"].width == 9
+    # enum with packed range -> range width
+    assert ports["st"].width == 2
+    # interface modport -> interface_type + modport captured
+    assert ports["b"].is_interface is True
+    assert ports["b"].interface_type == "axi_if"
+    assert ports["b"].modport == "slave"

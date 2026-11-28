@@ -2,6 +2,20 @@
 
 All notable changes to `fpga_toolbox` and its companion verification workbench are documented in this file.
 
+## [1.18.0] — SV 高级语法展开契约锁定（generate / struct / enum / modport）
+
+### Added
+- **`tests/test_sv_parser_contract.py` 新增 2 项 SV 高级语法展开契约测试**，锁定 Phase 3 roadmap「struct packed / enum / generate / interface modport 完整展开（减少 builtin 退化为 W012 的场景）」的当前行为：
+  - `test_generate_block_parsed_without_regression`：`generate for` 块不得破坏 module/param/port 抽取（参数化位宽经 `N=4` 解析）。
+  - `test_struct_enum_modport_full_expansion`：`struct packed` 端口 → packed 宽度（成员之和）、`enum [N:0]` 端口 → range 宽度、`interface.modport` 端口 → `interface_type` + `modport` 全部捕获（不再退化为 W012）。
+  - 把当前已工作的高级语法展开行为**收束为契约**，后续任何 parser 改动若使其退化即测试失败。
+
+### Changed
+- 版本号 `1.17.0` → `1.18.0`（`pyproject.toml` + `fpga_toolbox.__version__`）。工具总数保持 24。
+
+### Tests
+- 全套 154 项通过（`tests/test_sv_parser_contract.py` 新增 2 项 SV 高级语法契约）。
+
 ## [1.17.0] — protocol-editor 导出 JSON 直通模型检测（round-trip 契约锁定）
 
 ### Added
