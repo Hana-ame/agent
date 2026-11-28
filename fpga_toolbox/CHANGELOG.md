@@ -2,10 +2,10 @@
 
 All notable changes to `fpga_toolbox` and its companion verification workbench are documented in this file.
 
-## [0.9.0] — 覆盖率驱动变异推荐（suggest_mutations）
+## [0.9.0] — 覆盖率闭环：变异推荐 + Verilator 覆盖率门禁
 
 ### Added
-- **新工具 `suggest_mutations`（第 14 个原子工具）**，落地 v0.9.0 roadmap「覆盖率驱动变异 / 自动生成变异规格」的核心一环——终结手写 `mutations.yaml` 成本高、易漏测关键逻辑的痛点：
+- **新工具 `suggest_mutations`（第 14 个原子工具）**，落地 v0.9.0 roadmap「覆盖率驱动变异 / 自动生成变异规格」——终结手写 `mutations.yaml` 成本高、易漏测关键逻辑的痛点：
   - 从 RTL 源码结构**自动推导**高价值变异候选，覆盖 6 类算子/结构：
     - `comparison`（`==`↔`!=`、`<`↔`<=`、`>`↔`>=`）—— 边界/差一错误；
     - `arithmetic` / `bitwise` / `shift`（`+`↔`-`、`&`↔`|`、`<<`↔`>>`…）—— 数据通路；
@@ -16,19 +16,27 @@ All notable changes to `fpga_toolbox` and its companion verification workbench a
   - `--categories` 过滤、`--max-per-op` / `--max-total` 上限控制；按 category 汇总，一眼看清变异面。
   - 跳过注释与字符串内的伪算子（comment/string immunity）。
 
+- **新工具 `coverage_gate`（第 15 个原子工具）**，落地 v0.9.0 roadmap「Verilator `--coverage` 结果解析 + 最低覆盖率门禁」，补齐缺失的原生覆盖率闭环：
+  - 解析三种 Verilator 覆盖率产物形态：`coverage.dat`（逐点 `page=... hits=N` 记录）、`coverage.txt`（`info/cov` 的百分比摘要）、逐源 `*.cov`（`!0:Line`/`Toggle`/`Branch` 标注）。
+  - 归一化为统一的 `line / toggle / branch / fsm` 指标结构（covered / total / percent）。
+  - 最低覆盖率门禁（默认 line 90 / toggle 80 / branch 80，FSM 可选），**缺指标即 fail loud（E040 MISSING），绝不静默通过**；低于门槛报 E041。
+  - 可 `--out-json` 落盘供下游（如 `normalize_sim_result` 的 coverage_summary）消费。零硬依赖：import 不需要 Verilator，只解析已生成的产物。
+
 ### Fixed
 - **重叠算子重复匹配产生非法 `x <== y;` / `x >== y;` 变异**（`suggest_mutations._iter_operator_candidates`）。单字符算子 `<`/`>` 会命中双字符算子 `<=`/`>=` 的首字符，把 `<` 翻成 `<=` 得到 `<==`——这是语法错误而非有用的边界变异。修复：按算子长度降序匹配，长算子先「认领」其字符区间，短算子扫描时跳过已被认领的区间。同时让「参数化枚举类型 `typedef enum logic [1:0] {...}`」里的 packed 维度不再阻断状态字面量提取（此前 `enum\s*\w*\s*\{` 被 `[1:0]` 卡住，导致 FSM 类变异完全不生成）。
+- **`coverage.dat` 的 page 名大小写不统一导致指标归零**（`coverage_gate._parse_coverage_dat`）。Verilator 写 `page=Line`/`page=Toggle`（首字母大写），但门禁按小写 `line` 查找，全部 MISSING。修复：解析时统一转小写。
 
 ### Changed
 - 版本号 `0.8.0` → `0.9.0`（`pyproject.toml` + `fpga_toolbox.__version__`）。
-- 工具总数 13 → 14（`registry.py` + `cli.py` 自动映射）。
+- 工具总数 13 → 15（`registry.py` + `cli.py` 自动映射）。
 
 ### Tests
 - 新增 `tests/test_suggest_mutations.py`（7 项）：跨类别候选生成、无非法 `<==`/`>==` 变异、注释免疫、`out_spec` 可被 `mutation_runner.load_mutations` 直接加载、`--categories` 过滤、注册与派发、缺文件报错。
+- 新增 `tests/test_coverage_gate.py`（10 项）：三种产物形态解析、达标/不达标/缺指标门禁、fail-loud、无产物报错、`coverage.dat` 直读、注册派发、`out_json` 落盘。
 
 ### Scope note（v0.9.0 剩余，本轮未做）
-- **Verilator `--coverage`（line/toggle/branch）结果解析与最低覆盖率门禁**尚未接入（本轮做的是覆盖率「驱动」的变异推荐这一半）；基于覆盖率报告反推 `suggest_mutations` 的加权仍在后续。
 - **轻量化形式化后端**（SymbiYosys + Yosys + Z3/Bitwuzla，把 `emit_testbench` 生成的 SVA+bind 喂给 BMC/k-induction）未实施——保持「零强依赖」原则，待可选依赖引入后再做。
+- **基于覆盖率报告反推 `suggest_mutations` 加权**（覆盖率驱动的定向变异）仍在后续——本轮两个工具各自独立，尚未串联成「低覆盖区域 → 定向变异」的自动闭环。
 - **SV 高级语法**（`struct packed`/`enum`/`generate`/`interface modport` 完整展开）与 `axi4_lite`/`wishbone`/`i2c`/`uart` 独立协议模板未补齐。
 
 ## [0.8.0] — Agent 一键验证闭环（run_sim 失败自动联动波形诊断）

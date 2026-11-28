@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Callable, Dict, List
 
 from .core.types import err_result
+from .coverage_gate import tool_coverage_gate
 from .iface_extractor import tool_extract_interfaces
 from .mutation_runner import tool_run_mutation
 from .repo_indexer import tool_index_repo, tool_resolve_deps
@@ -206,6 +207,26 @@ TOOL_REGISTRY: Dict[str, Dict[str, Any]] = {
                 "max_total": {"type": "integer"},
             },
             "required": ["rtl_file"],
+        },
+    },
+    "coverage_gate": {
+        "fn": tool_coverage_gate,
+        "description": (
+            "Parse Verilator code-coverage artifacts (coverage.dat / coverage.txt / *.cov from --coverage) into a "
+            "uniform line/toggle/branch/FSM structure and enforce minimum-coverage gates, failing loudly when a "
+            "metric is below threshold or missing (never silently passing)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "coverage_path": {"type": "string"},
+                "min_line": {"type": "number"},
+                "min_toggle": {"type": "number"},
+                "min_branch": {"type": "number"},
+                "min_fsm": {"type": "number"},
+                "out_json": {"type": "string"},
+            },
+            "required": ["coverage_path"],
         },
     },
 }
