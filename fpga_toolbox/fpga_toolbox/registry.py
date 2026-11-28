@@ -13,6 +13,7 @@ from .iface_extractor import tool_extract_interfaces
 from .mutation_runner import tool_run_mutation
 from .repo_indexer import tool_index_repo, tool_resolve_deps
 from .result_normalizer import tool_normalize_sim_result
+from .stimulus_gen import tool_gen_stimulus
 from .sandbox_copier import tool_copy_sandbox
 from .signoff_report import tool_signoff_report
 from .self_auditor import tool_audit_harness
@@ -291,6 +292,25 @@ TOOL_REGISTRY: Dict[str, Dict[str, Any]] = {
                 "fail_on_warning": {"type": "boolean"},
             },
             "required": ["reference_tb", "current_tb"],
+        },
+    },
+    "gen_stimulus": {
+        "fn": tool_gen_stimulus,
+        "description": (
+            "Constrained-random register stimulus generator: from a regfile_spec JSON, emit SV stimulus that "
+            "respects access modes (never writes RO/RSVD, honors write-masks and reset values), includes boundary "
+            "bursts and illegal-address probes, and is deterministic for a given seed (reproducible failures)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "spec": {"type": "string"},
+                "seed": {"type": "integer"},
+                "n_transactions": {"type": "integer"},
+                "out_sv": {"type": "string"},
+                "out_manifest": {"type": "string"},
+            },
+            "required": ["spec"],
         },
     },
     "signoff_report": {

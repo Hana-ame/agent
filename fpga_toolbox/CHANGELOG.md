@@ -2,6 +2,23 @@
 
 All notable changes to `fpga_toolbox` and its companion verification workbench are documented in this file.
 
+## [1.6.0] — 受约束随机激励生成器（gen_stimulus，CRV）
+
+### Added
+- **新工具 `gen_stimulus`（第 20 个原子工具）**，落地 Phase 2 roadmap「受约束随机激励（CRV）」的寄存器图场景：给定 `validate_contract` / `emit_testbench` 已消费的 `regfile_spec` JSON，生成**遵守访问模式**的约束随机 SV 激励。
+  - **约束是 CRV 的价值所在**：朴素 `$urandom` 突发几乎立刻违反规格（写只读寄存器、捅保留空间、无视 write-mask），使检查恒真或恒假。按规格约束后随机激励才有意义，覆盖率收敛更快。
+  - 尊重访问模式：**从不写 RO/RSVD**、写操作遵守 write-mask 与复位值、W1C/W1S 位语义。
+  - 边界突发（全 0 / 掩码全 1 / 单 bit 行走）、初级输入随机化、非法/保留地址探测（期望错误响应）。
+  - **确定性**：同 spec + seed 永远产生相同激励（失败可复现）；同 seed 不同 spec 才会变化。
+  - 附约束清单 manifest（实际施加了哪些约束，可审计）+ 可生成的 `.sv` 序列模块。
+  - 纯 Python 生成/单测，无需仿真器。
+
+### Changed
+- 版本号 `1.5.0` → `1.6.0`（`pyproject.toml` + `fpga_toolbox.__version__`）。工具总数 19 → 20。
+
+### Tests
+- 新增 `tests/test_stimulus_gen.py`（7 项）：规格解析、RO/RSVD 从不被写、write-mask 遵守、同 seed 确定性、SV+manifest 落盘、注册检查、缺 spec 报错。全套 113 项通过。
+
 ## [1.5.0] — Verification Sign-off Report / RTM（signoff_report）
 
 ### Added
