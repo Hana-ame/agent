@@ -12,6 +12,7 @@ from .result_normalizer import tool_normalize_sim_result
 from .sandbox_copier import tool_copy_sandbox
 from .self_auditor import tool_audit_harness
 from .sim_runner import tool_run_sim
+from .suggest_mutations import tool_suggest_mutations
 from .tb_emitter import tool_emit_testbench, tool_validate_contract
 from .tb_linter import tool_lint_tb
 from .visual_renderer import tool_render_visual_report
@@ -185,6 +186,26 @@ TOOL_REGISTRY: Dict[str, Dict[str, Any]] = {
                 "slice_samples": {"type": "integer"},
             },
             "required": ["waveform_path"],
+        },
+    },
+    "suggest_mutations": {
+        "fn": tool_suggest_mutations,
+        "description": (
+            "Auto-generate a mutation spec (run_mutation's file/old/new schema) directly from an RTL file's "
+            "structure: comparison/arithmetic/bitwise operators, reset polarity/edge flips, FSM state transitions, "
+            "and if-branch inversions -- eliminating the cost of hand-writing mutations.yaml. Optionally writes the "
+            "spec to out_spec for direct piping into run_mutation."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "rtl_file": {"type": "string"},
+                "out_spec": {"type": "string"},
+                "categories": {"type": "array"},
+                "max_per_op": {"type": "integer"},
+                "max_total": {"type": "integer"},
+            },
+            "required": ["rtl_file"],
         },
     },
 }
