@@ -2,6 +2,20 @@
 
 All notable changes to `fpga_toolbox` and its companion verification workbench are documented in this file.
 
+## [1.10.0] — 原生 Wishbone 协议识别（extract_interfaces）
+
+### Added
+- **`extract_interfaces` 新增 Wishbone（classic）原生协议识别**，落地 Phase 3 roadmap「原生协议侧补齐 wishbone 等常见 FPGA 外设总线」：
+  - 按 classic Wishbone 信号模式识别 `cyc/stb/we/ack/adr/dat_w/dat_r/sel`（容忍 `_o`/`_i` 方向后缀），把 Wishbone 从机/主机归为 `protocol: "wishbone"`，推导 `role`（`cyc_i` 为输入→slave，输出→master）、`addr_width`/`data_width`、`port_map` 与 `missing_signals`。
+  - Wishbone 的数据线是方向编码的（`dat_o`=从机输出 / `dat_i`=从机输入），与 APB/AXI 的 `wdata`/`rdata` 命名不同。修复：`dat_w`/`dat_r` 分别只匹配 `dat_o` / `dat_i` 后缀，避免早期版本把 `wb_dat_o` 误配到 `dat_w` 且漏报 `dat_r`。
+  - 这是 `extract_interfaces` 支持的第 4 种原生总线协议（`axi4_lite` / `axi4_stream` / `apb` / `wishbone`）。
+
+### Changed
+- 版本号 `1.9.0` → `1.10.0`（`pyproject.toml` + `fpga_toolbox.__version__`）。工具总数保持 22。
+
+### Tests
+- 新增 1 项（并入 `tests/test_coi_trace.py`）： Wishbone 从机 RTL 识别为 `protocol=wishbone / role=slave`、32 位地址/数据、`missing_signals=[]`、`dat_w`=输出 / `dat_r`=输入。全套 132 项通过。
+
 ## [1.9.0] — 形式化反例 → 复现波形（formal_verify out_vcd）
 
 ### Added

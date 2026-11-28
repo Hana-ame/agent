@@ -61,6 +61,17 @@ _APB_PATS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     ("pslverr", re.compile(r"(?:^|_)p_?slverr$", re.I)),
 )
 
+_WB_PATS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
+    ("cyc",     re.compile(r"(?:^|_)wb?_?cyc(?:_o|_i)?$", re.I)),
+    ("stb",     re.compile(r"(?:^|_)wb?_?stb(?:_o|_i)?$", re.I)),
+    ("we",      re.compile(r"(?:^|_)wb?_?we(?:_o|_i)?$", re.I)),
+    ("ack",     re.compile(r"(?:^|_)wb?_?ack(?:_o|_i)?$", re.I)),
+    ("adr",     re.compile(r"(?:^|_)wb?_?adr(?:_o|_i)?$", re.I)),
+    ("dat_w",   re.compile(r"(?:^|_)wb?_?dat(?:_o)?$", re.I)),
+    ("dat_r",   re.compile(r"(?:^|_)wb?_?dat(?:_i)?$", re.I)),
+    ("sel",     re.compile(r"(?:^|_)wb?_?sel(?:_o|_i)?$", re.I)),
+)
+
 # Clock / reset naming. Anchored, so ``reset_done`` or ``clk_div2`` never match,
 # while every common prefix style (``s_axi_aresetn``, ``i_rst_n``, ``core_clk``) does.
 _CLK_RE = re.compile(r"^(?:[a-z0-9]+_)*(?:[aps]?clk|clock)$", re.I)
@@ -131,7 +142,12 @@ def classify_module(mod: SVModuleAST) -> Dict[str, Any]:
             "missing_signals": [],
         })
 
-    for proto, pats, min_cnt in (("axi4_lite", _AXIL_PATS, 6), ("axi4_stream", _AXIS_PATS, 2), ("apb", _APB_PATS, 4)):
+    for proto, pats, min_cnt in (
+        ("axi4_lite", _AXIL_PATS, 6),
+        ("axi4_stream", _AXIS_PATS, 2),
+        ("apb", _APB_PATS, 4),
+        ("wishbone", _WB_PATS, 4),
+    ):
         groups: Dict[str, Dict[str, SVPortAST]] = {}
         for p in mod.ports:
             if p.name in claimed:
@@ -153,6 +169,11 @@ def classify_module(mod: SVModuleAST) -> Dict[str, Any]:
                 v_port = sigs.get("awvalid") or sigs.get("arvalid")
                 req = REQUIRED_AXIL_SIGNALS
                 aw_p, dw_p = sigs.get("awaddr") or sigs.get("araddr"), sigs.get("wdata") or sigs.get("rdata")
+            elif proto == "wishbone":
+                # Classic Wishbone: cyc+stb are the request strobes, ack the response.
+                v_port = sigs.get("cyc") or sigs.get("stb")
+                req = ("cyc", "stb", "we", "ack", "adr", "dat_w", "dat_r")
+                aw_p, dw_p = sigs.get("adr"), sigs.get("dat_w") or sigs.get("dat_r")
             else:
                 v_port = sigs.get("tvalid")
                 req = ("tdata", "tvalid", "tready")

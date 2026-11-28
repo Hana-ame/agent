@@ -106,3 +106,33 @@ def test_missing_rtl_is_error():
 def test_registered():
     assert "trace_cone" in TOOL_REGISTRY
     assert "signal" in TOOL_REGISTRY["trace_cone"]["inputSchema"]["required"]
+
+# ----------------------------------- native Wishbone detection (v1.10.0)
+
+
+def test_extract_interfaces_detects_wishbone(tmp_path: Path):
+    """Phase 3 remaining-protocol item: Wishbone (classic) is now a native protocol."""
+    from fpga_toolbox.core.sv_parser import parse_sv_file
+    from fpga_toolbox.iface_extractor import classify_module
+
+    rtl = tmp_path / "wb.sv"
+    rtl.write_text(
+        "module wb_slave(input wire wb_clk, input wire wb_rst,\n"
+        "  input wire wb_cyc_i, input wire wb_stb_i, input wire wb_we_i,\n"
+        "  input wire [31:0] wb_dat_i, output wire [31:0] wb_dat_o,\n"
+        "  input wire [31:0] wb_adr_i, output wire wb_ack_o,\n"
+        "  input wire [3:0] wb_sel_i);\n"
+        "  assign wb_dat_o = 32'h0;\n"
+        "  assign wb_ack_o = wb_cyc_i & wb_stb_i;\n"
+        "endmodule\n", encoding="utf-8")
+    mods = parse_sv_file(rtl)
+    r = classify_module(mods[0])
+    ifaces = r.get("interfaces", [])
+    wb = [i for i in ifaces if i["protocol"] == "wishbone"]
+    assert wb, f"expected a wishbone interface, got {[i['protocol'] for i in ifaces]}"
+    w = wb[0]
+    assert w["role"] == "slave"
+    assert w["addr_width"] == 32 and w["data_width"] == 32
+    assert w["missing_signals"] == []  # all classic WB signals present
+    assert w["port_map"]["dat_w"] == "wb_dat_o"   # slave data-out
+    assert w["port_map"]["dat_r"] == "wb_dat_i"   # slave data-in
