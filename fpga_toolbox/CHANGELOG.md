@@ -2,6 +2,17 @@
 
 All notable changes to `fpga_toolbox` and its companion verification workbench are documented in this file.
 
+## [1.17.0] — protocol-editor 导出 JSON 直通模型检测（round-trip 契约锁定）
+
+### Added
+- **editor → model-checker round-trip 契约测试**（2 项，并入 `tests/test_protocol_checker.py`）：证明 `check_protocol` 直接接受 `web_tools/protocol-editor.html` 导出的 JSON 形状（顶层 `protocol` 对象 + `signals`[name/dir/width/reset_val] + `rules`[IMPLICATION/RESET_SAFE/...]），无需手工重塑。锁死「TLA+ / Mini-TLC 模型纳入同一套契约校验流程」这一契约：编辑器导出 → `check_protocol` 模型检测 → `signoff_report` 证据链，任一环断开即测试失败。
+
+### Changed
+- 版本号 `1.16.0` → `1.17.0`（`pyproject.toml` + `fpga_toolbox.__version__`）。工具总数保持 24。
+
+### Tests
+- 全套 152 项通过（新增 2 项 editor round-trip：含 IMPLICATION/RESET_SAFE 规则的导出能检出违规；无规则导出零误报）。
+
 ## [1.16.0] — signoff_report 纳入 TLA+ / 协议模型检测门禁
 
 ### Added

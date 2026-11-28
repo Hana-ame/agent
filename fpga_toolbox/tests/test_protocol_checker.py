@@ -95,3 +95,53 @@ def test_registered():
 def test_missing_file_is_error():
     r = tool_check_protocol("/no/such/proto.json")
     assert r["ok"] is False
+
+# ---------------- protocol-editor.html round-trip integration (v1.17.0)
+
+
+def test_protocol_editor_export_shape_round_trips(tmp_path: Path):
+    """The protocol-editor's exported JSON shape must parse and model-check directly.
+
+    web_tools/protocol-editor.html exports a top-level 'protocol' object with
+    'signals' (name/dir/width/reset_val) and 'rules' (IMPLICATION / RESET_SAFE /
+    RESP_TIMEOUT / HANDSHAKE_STABLE). check_protocol must accept that exact shape
+    with no manual reshaping -- this is the 'TLA+ 纳入同一套契约校验' contract.
+    """
+    editor_export = {"protocol": {
+        "name": "apb_v4", "role": "slave", "clock": "PCLK",
+        "reset": "PRESETn", "active_low": True,
+        "signals": [
+            {"name": "PSEL", "dir": "input", "width": 1, "reset_val": "1'b0"},
+            {"name": "PENABLE", "dir": "input", "width": 1, "reset_val": "1'b0"},
+            {"name": "PREADY", "dir": "output", "width": 1, "reset_val": "1'b0"},
+            {"name": "PSLVERR", "dir": "output", "width": 1, "reset_val": "1'b0"},
+        ],
+        "rules": [
+            {"id": "APB_001", "type": "IMPLICATION", "enabled": True,
+             "ant_sig": "PENABLE", "cons_sig": "PSEL"},
+            {"id": "APB_004", "type": "RESET_SAFE", "enabled": True,
+             "target_sigs": "PSLVERR"},
+        ],
+    }}
+    p = tmp_path / "editor_export.json"
+    p.write_text(json.dumps(editor_export), encoding="utf-8")
+    r = tool_check_protocol(str(p), depth=8, samples=200)
+    assert r["ok"] is False  # PENABLE=1 implies PSEL=1 is violable by random BFS
+    assert r["data"]["protocol"] == "apb_v4"
+    assert r["data"]["rules_checked"] == 2
+    assert any(v["type"] == "IMPLICATION" for v in r["data"]["violations"])
+
+
+def test_protocol_editor_clean_export_passes(tmp_path: Path):
+    """An editor export with no rules must pass with zero violations (no false positive)."""
+    editor_export = {"protocol": {
+        "name": "empty", "role": "slave", "clock": "clk", "reset": "rst_n",
+        "active_low": True,
+        "signals": [{"name": "a", "dir": "input", "width": 1, "reset_val": "1'b0"}],
+        "rules": [],
+    }}
+    p = tmp_path / "empty.json"
+    p.write_text(json.dumps(editor_export), encoding="utf-8")
+    r = tool_check_protocol(str(p), depth=8, samples=50)
+    assert r["ok"] is True
+    assert r["data"]["violation_count"] == 0
