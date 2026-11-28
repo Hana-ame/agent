@@ -194,8 +194,9 @@ TOOL_REGISTRY: Dict[str, Dict[str, Any]] = {
         "description": (
             "Auto-generate a mutation spec (run_mutation's file/old/new schema) directly from an RTL file's "
             "structure: comparison/arithmetic/bitwise operators, reset polarity/edge flips, FSM state transitions, "
-            "and if-branch inversions -- eliminating the cost of hand-writing mutations.yaml. Optionally writes the "
-            "spec to out_spec for direct piping into run_mutation."
+            "and if-branch inversions -- eliminating the cost of hand-writing mutations.yaml. With coverage_dir "
+            "(Verilator annotated *.cov output) candidates on uncovered lines are ranked first (coverage-directed "
+            "mutation). Optionally writes the spec to out_spec for direct piping into run_mutation."
         ),
         "inputSchema": {
             "type": "object",
@@ -205,6 +206,7 @@ TOOL_REGISTRY: Dict[str, Dict[str, Any]] = {
                 "categories": {"type": "array"},
                 "max_per_op": {"type": "integer"},
                 "max_total": {"type": "integer"},
+                "coverage_dir": {"type": "string"},
             },
             "required": ["rtl_file"],
         },

@@ -22,6 +22,8 @@ All notable changes to `fpga_toolbox` and its companion verification workbench a
   - 最低覆盖率门禁（默认 line 90 / toggle 80 / branch 80，FSM 可选），**缺指标即 fail loud（E040 MISSING），绝不静默通过**；低于门槛报 E041。
   - 可 `--out-json` 落盘供下游（如 `normalize_sim_result` 的 coverage_summary）消费。零硬依赖：import 不需要 Verilator，只解析已生成的产物。
 
+- **覆盖率→定向变异闭环**（串联上述两个工具，补上 v0.9.0「低覆盖区域 → 定向变异」那一环）。`suggest_mutations` 新增 `coverage_dir` 参数：指向 Verilator 逐源 `*.cov` 注解输出时，候选变异会按「是否落在未覆盖源码行」重排，未覆盖区域者优先并标记 `uncovered_line`。配套 `coverage_gate.extract_uncovered_lines()` 从注解 `.cov` 中提取未覆盖行号集合（区分「裸数字=源码行标记」与「`<hits> :Kind` / `!0 :Kind`=覆盖点」两种行，避免混淆）。这样形成完整链路：`coverage_gate` 报告低覆盖区域 → `suggest_mutations(coverage_dir=...)` 定向生成变异 → `run_mutation` 验证测试能否杀死这些区域的突变体。
+
 ### Fixed
 - **重叠算子重复匹配产生非法 `x <== y;` / `x >== y;` 变异**（`suggest_mutations._iter_operator_candidates`）。单字符算子 `<`/`>` 会命中双字符算子 `<=`/`>=` 的首字符，把 `<` 翻成 `<=` 得到 `<==`——这是语法错误而非有用的边界变异。修复：按算子长度降序匹配，长算子先「认领」其字符区间，短算子扫描时跳过已被认领的区间。同时让「参数化枚举类型 `typedef enum logic [1:0] {...}`」里的 packed 维度不再阻断状态字面量提取（此前 `enum\s*\w*\s*\{` 被 `[1:0]` 卡住，导致 FSM 类变异完全不生成）。
 - **`coverage.dat` 的 page 名大小写不统一导致指标归零**（`coverage_gate._parse_coverage_dat`）。Verilator 写 `page=Line`/`page=Toggle`（首字母大写），但门禁按小写 `line` 查找，全部 MISSING。修复：解析时统一转小写。
@@ -37,7 +39,6 @@ All notable changes to `fpga_toolbox` and its companion verification workbench a
 
 ### Scope note（v0.9.0 剩余，本轮未做）
 - **轻量化形式化后端**（SymbiYosys + Yosys + Z3/Bitwuzla，把 `emit_testbench` 生成的 SVA+bind 喂给 BMC/k-induction）未实施——保持「零强依赖」原则，待可选依赖引入后再做。
-- **基于覆盖率报告反推 `suggest_mutations` 加权**（覆盖率驱动的定向变异）仍在后续——本轮两个工具各自独立，尚未串联成「低覆盖区域 → 定向变异」的自动闭环。
 - **SV 高级语法**（`struct packed`/`enum`/`generate`/`interface modport` 完整展开）与 `axi4_lite`/`wishbone`/`i2c`/`uart` 独立协议模板未补齐。
 
 ## [0.8.0] — Agent 一键验证闭环（run_sim 失败自动联动波形诊断）

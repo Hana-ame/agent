@@ -108,3 +108,63 @@ def test_registered_and_dispatch(rtl_file: Path):
 def test_missing_file_is_error():
     r = call_tool("suggest_mutations", {"rtl_file": "/no/such.sv"})
     assert r["ok"] is False
+
+
+# ------------------------------------------- coverage-directed targeting (v0.9.0)
+
+
+def _annotated_cov(tmp_path: Path, uncovered_lines):
+    """Build a minimal Verilator-style annotated *.cov that marks the given source
+    lines uncovered and all others covered."""
+    cov = tmp_path / "cov"
+    cov.mkdir()
+    nlines = 20
+    rows = []
+    for ln in range(1, nlines + 1):
+        rows.append(str(ln))  # bare source-line marker
+        rows.append("!0 :Line" if ln in uncovered_lines else "1 :Line")
+    (cov / "fsm_dut.cov").write_text("\n".join(rows), encoding="utf-8")
+    return cov
+
+
+def test_coverage_directed_targeting_ranks_uncovered_first(rtl_file: Path, tmp_path: Path):
+    from fpga_toolbox.suggest_mutations import suggest_mutations_for_source
+
+    # Find the real line numbers of the FSM case statements in the fixture.
+    src = rtl_file.read_text(encoding="utf-8")
+    case_lines = sorted({c["line"] for c in suggest_mutations_for_source(src, rtl_file.name) if c["category"] == "fsm"})
+    assert case_lines, "fixture should produce FSM candidates"
+    # Uncover only ONE of them.
+    target = case_lines[len(case_lines) // 2]
+    cov = _annotated_cov(tmp_path, {target})
+
+    r = tool_suggest_mutations(str(rtl_file), coverage_dir=str(cov))
+    ct = r["data"]["coverage_targeting"]
+    assert ct["enabled"] is True
+    assert target in ct["uncovered_lines"]
+    assert ct["targeted_mutations"] >= 1
+    # The uncovered-line candidate must be ranked ahead of covered ones.
+    first = r["data"]["mutations"][0]
+    assert first["uncovered_line"] is True
+
+
+def test_extract_uncovered_lines_parses_annotated_cov(tmp_path: Path):
+    from fpga_toolbox.coverage_gate import extract_uncovered_lines
+
+    cov = tmp_path / "cov"
+    cov.mkdir()
+    (cov / "d.cov").write_text(
+        "3\n    1 :Line\n      covered_stmt;\n"
+        "8\n    1 :Line\n   !0 :Line\n      uncovered_stmt;\n",
+        encoding="utf-8",
+    )
+    r = extract_uncovered_lines(str(cov))
+    assert r["uncovered"] == [8]
+    assert r["uncovered_points"] == 1
+
+
+def test_targeting_disabled_without_coverage(rtl_file: Path):
+    r = tool_suggest_mutations(str(rtl_file))
+    assert r["data"]["coverage_targeting"]["enabled"] is False
+    # and no candidate carries the flag when disabled
+    assert all("uncovered_line" not in m for m in r["data"]["mutations"])

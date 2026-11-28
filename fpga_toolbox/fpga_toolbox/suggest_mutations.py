@@ -342,8 +342,16 @@ def tool_suggest_mutations(
     categories: Optional[List[str]] = None,
     max_per_op: int = 6,
     max_total: int = 200,
+    coverage_dir: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Auto-generate a mutation spec from an RTL file's structure."""
+    """Auto-generate a mutation spec from an RTL file's structure.
+
+    With ``coverage_dir`` pointing at Verilator annotated ``*.cov`` output, the
+    candidates are *coverage-directed*: those landing on uncovered source lines are
+    ranked first and flagged, closing the loop between ``coverage_gate`` (which
+    reports the uncovered regions) and ``run_mutation`` (which verifies the tests
+    actually kill mutants there). This is the v0.9.0 "低覆盖区域 → 定向变异" link.
+    """
     try:
         max_per_op = int(max_per_op)
         max_total = int(max_total)
@@ -361,6 +369,35 @@ def tool_suggest_mutations(
         want = {c.lower() for c in categories}
         all_cands = [c for c in all_cands if c["category"] in want]
 
+    # --- coverage-directed targeting (optional) ---
+    coverage_targeting: Dict[str, Any] = {"enabled": False}
+    if coverage_dir:
+        try:
+            from .coverage_gate import extract_uncovered_lines
+
+            cov = extract_uncovered_lines(coverage_dir)
+            uncovered = set(cov.get("uncovered", []))
+            targeted = 0
+            for c in all_cands:
+                c["uncovered_line"] = c.get("line") in uncovered
+                if c["uncovered_line"]:
+                    targeted += 1
+            # Rank uncovered-region candidates first, then by line.
+            all_cands.sort(key=lambda c: (not c["uncovered_line"], c.get("line", 0)))
+            coverage_targeting = {
+                "enabled": True,
+                "coverage_dir": str(Path(coverage_dir).resolve()),
+                "uncovered_lines": cov.get("uncovered", []),
+                "uncovered_point_count": cov.get("uncovered_points", 0),
+                "targeted_mutations": targeted,
+                "note": (
+                    "Candidates on uncovered source lines are ranked first "
+                    "(coverage-directed mutation). Feed the ranked spec to run_mutation."
+                ),
+            }
+        except Exception as exc:
+            return err_result("suggest_mutations", f"coverage targeting failed: {exc}")
+
     all_cands = all_cands[:max_total]
 
     # Summary by category so the caller sees the mutation surface at a glance.
@@ -372,6 +409,7 @@ def tool_suggest_mutations(
         "rtl_file": str(p.resolve()),
         "total_suggested": len(all_cands),
         "by_category": by_cat,
+        "coverage_targeting": coverage_targeting,
         "mutations": all_cands,
     }
 

@@ -113,6 +113,61 @@ def _to_int(v: Any, default: int = 0) -> int:
 
 
 # ---------------------------------------------------------------------------
+# Uncovered-line extraction (feeds coverage-directed mutation targeting)
+# ---------------------------------------------------------------------------
+
+def extract_uncovered_lines(coverage_path: str) -> Dict[str, Any]:
+    """Extract the set of uncovered *source line numbers* from Verilator annotated
+    ``*.cov`` files.
+
+    Verilator's per-source ``*.cov`` reproduces the source with a coverage column:
+    a point on source line N is emitted as ``<hits> :Line`` (covered, hits>0) or
+    ``!0 :Line`` (uncovered). We walk the annotated file, tracking the embedded
+    source line numbers, and return every line carrying an uncovered Line/Branch
+    point. This is what lets ``suggest_mutations`` *target* mutations at the exact
+    regions the tests never exercised -- closing the coverage->mutation loop.
+
+    Returns ``{"uncovered": sorted set[int], "total_points": int, "uncovered_points": int}``.
+    """
+    p = Path(coverage_path)
+    covs = sorted(p.glob("*.cov")) if p.is_dir() else ([p] if p.suffix == ".cov" else [])
+    uncovered: set = set()
+    total_points = 0
+    uncovered_points = 0
+    # Verilator's annotated ``*.cov`` interleaves two distinct line kinds:
+    #   * a BARE number on its own line  -> the *source* line number (a marker);
+    #   * `<hits> :Kind` / `!0 :Kind`    -> a coverage point attributed to the most
+    #     recent source-line marker (whitespace around the colon varies by version).
+    # These must NOT be conflated: `8` alone sets the source line, `1 :Line` is a
+    # covered point, `!0 :Line` is an uncovered point on that same source line.
+    _SRC_MARKER_RE = re.compile(r"^(\d+)\s*$")
+    _POINT_RE = re.compile(r"(!\s*\d+|\d+)\s*:\s*(\w+)")
+    for cf in covs:
+        cur_src_line = 0
+        for raw in cf.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            m_bare = _SRC_MARKER_RE.match(line)
+            if m_bare:
+                cur_src_line = int(m_bare.group(1))
+                continue
+            for m in _POINT_RE.finditer(line):
+                hits_tok, kind = m.group(1), m.group(2).lower()
+                total_points += 1
+                if hits_tok.startswith("!"):
+                    uncovered_points += 1
+                    if kind in ("line", "branch") and cur_src_line:
+                        uncovered.add(cur_src_line)
+                # covered points don't contribute to `uncovered`
+    return {
+        "uncovered": sorted(uncovered),
+        "total_points": total_points,
+        "uncovered_points": uncovered_points,
+    }
+
+
+# ---------------------------------------------------------------------------
 # Metric aggregation + gating
 # ---------------------------------------------------------------------------
 
