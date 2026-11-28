@@ -1,12 +1,12 @@
-# fpga_toolbox v0.5.0 — 融合版 AI Agent FPGA 验证工具箱
+# fpga_toolbox v0.7.8 — 融合版 AI Agent FPGA 验证工具箱
 
 将 **`fpga_toolbox`** 的 AI Agent / MCP 控制面与 **`agent/verilog`** 沉淀出的硬件验证与反静默通过护栏融为一体：
 
-- **控制面（零 EDA 强依赖，仅 PyYAML）**：12 个原子工具统一走 `ToolResult(ok / tool / data / diagnostics / error)` 信封，自动导出 MCP JSON Schema 与 CLI 子命令。
+- **控制面（零 EDA 强依赖，仅 PyYAML）**：13 个原子工具统一走 `ToolResult(ok / tool / data / diagnostics / error)` 信封，自动导出 MCP JSON Schema 与 CLI 子命令；并通过 MCP resource 暴露内嵌的诊断码表（wheel 安装后仍完整可用）。
 - **验证与防假通过护栏**：支持 APB 协议分类、SV `interface/modport` 识别与可选 `slang` AST 后端、位域契约校验（兼容 `apb-regfile-spec/v2`）、三套静态反踩坑 Lint（时钟竞争 / AXI 握手 / 静默通过）、参数化变异测试（`try/finally` 强还原 + 残留拦截）、Verilator ≥ 5.040 封装与故障注入自审计。
 - **参考靶场（`examples/axi_apb_ref/`）**：完整保留原 `agent/verilog` 的 AXI4-Lite ↔ APB 串行/并发桥、25 个 Verilator 测试套件、VIP/UVM-lite 与 `regfile_spec.json` 作为跨库集成回归基准。
 
-## 12 个原子工具一览
+## 13 个原子工具一览
 
 | # | 工具 | 职责 |
 |---|---|---|
@@ -22,6 +22,7 @@
 | 10 | `run_sim` | 封装 Verilator ≥ 5.040 + slang 仿真、`stdbuf` 日志保活与逐套件身份校验 |
 | 11 | `run_mutation` | 参数化 RTL 变异测试，含 `try/finally` 强还原与残留变异拦截（E030） |
 | 12 | `audit_harness` | 故障注入式自审计（A1–A4），证明验证护栏出错时不会静默通过 |
+| 13 | `diagnose_waveform` | 波形诊断：复位窗口过滤的 first-X、协议死锁扫描（AXI/AXI4-Stream/APB/AHB-Lite）、`.vcd.gz`/FST 打通与紧凑 Markdown+ASCII 波形切片 |
 
 ## 快速验证与测试
 

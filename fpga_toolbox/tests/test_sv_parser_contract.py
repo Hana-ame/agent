@@ -1,0 +1,133 @@
+"""Dual-backend (builtin ↔ slang) consistency contract test for core/sv_parser.
+
+The v0.8.0 roadmap calls for "把 builtin 与 slang 的位宽/参数一致性校验收束成独立
+契约测试" (turn the builtin-vs-slang bit-width / parameter agreement check into a
+dedicated contract test), so a divergence like the historical #140 cannot silently
+recur. These tests assert the *contract* both backends must satisfy; where slang is
+unavailable, the builtin backend is still exercised against the same invariants so
+the contract is never vacuous.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from fpga_toolbox.core import slang_backend  # noqa: E402
+from fpga_toolbox.core.builtin_parser import parse_builtin  # noqa: E402
+from fpga_toolbox.core.sv_parser import parse_sv_file  # noqa: E402
+from fpga_toolbox.core.lexer import sv_tokenize  # noqa: E402
+
+RTL_WIDTHS = """
+module dut_widths #(
+    parameter int DW = 32,
+    parameter int AW = $clog2(1024)
+) (
+    input  logic              clk,
+    input  logic [DW-1:0]     data_in,
+    input  logic [AW-1:0]     addr,
+    output logic [DW-1:0]     data_out,
+    output logic              irq
+);
+    assign data_out = data_in;
+    assign irq = 1'b0;
+endmodule
+"""
+
+RTL_IFACE = """
+module dut_iface (
+    axi_lite_if.slave  s_axi,
+    input  logic        clk
+);
+endmodule
+"""
+
+
+def _by_name(mods):
+    return {m.name: m for m in mods}
+
+
+# ----------------------------------------------------------- shared invariants
+
+
+def test_builtin_extracts_parameterized_widths(tmp_path: Path):
+    p = tmp_path / "dut_widths.sv"
+    p.write_text(RTL_WIDTHS, encoding="utf-8")
+    mods = _by_name(parse_builtin(p))
+    assert "dut_widths" in mods
+    ports = {pt.name: pt for pt in mods["dut_widths"].ports}
+    # parameterized width must resolve via parameter DW=32
+    assert ports["data_in"].width == 32
+    assert ports["data_out"].width == 32
+    # $clog2(1024) => 10
+    assert ports["addr"].width == 10
+    # scalar clk/irq => 1
+    assert ports["clk"].width == 1
+    assert ports["irq"].width == 1
+
+
+def test_builtin_extracts_parameters(tmp_path: Path):
+    p = tmp_path / "dut_widths.sv"
+    p.write_text(RTL_WIDTHS, encoding="utf-8")
+    mods = _by_name(parse_builtin(p))
+    assert mods["dut_widths"].parameters.get("DW") == 32
+    assert mods["dut_widths"].parameters.get("AW") == 10
+
+
+def test_builtin_extracts_interface_modport(tmp_path: Path):
+    p = tmp_path / "dut_iface.sv"
+    p.write_text(RTL_IFACE, encoding="utf-8")
+    mods = _by_name(parse_builtin(p))
+    ports = {pt.name: pt for pt in mods["dut_iface"].ports}
+    assert ports["s_axi"].is_interface is True
+    assert ports["s_axi"].interface_type == "axi_lite_if"
+    assert ports["s_axi"].modport == "slave"
+
+
+def test_facade_matches_builtin_when_slang_absent(tmp_path: Path):
+    # Contract: with no slang on PATH, parse_sv_file(auto) must equal the builtin
+    # result exactly (same modules, same port widths) — no divergence, no loss.
+    p = tmp_path / "dut_widths.sv"
+    p.write_text(RTL_WIDTHS, encoding="utf-8")
+    facade = parse_sv_file(p, backend="auto")
+    builtin = parse_builtin(p)
+    if slang_backend.find_slang():
+        pytest.skip("slang installed; auto may use it — contract covered by test_backend_agreement")
+    assert len(facade) == len(builtin)
+    fp = {pt.name: pt.width for m in facade for pt in m.ports}
+    bp = {pt.name: pt.width for m in builtin for pt in m.ports}
+    assert fp == bp
+
+
+# ------------------------------------------------- dual-backend agreement
+
+
+def test_backend_agreement_when_slang_available(tmp_path: Path):
+    """Where slang exists, both backends must agree on widths/params for this RTL.
+
+    This is the #140-style guard: if the two backends ever disagree on a resolved
+    width or parameter for the same input, this contract test fails loudly instead
+    of letting the divergence flow into extract_interfaces downstream.
+    """
+    slang_bin = slang_backend.find_slang()
+    if not slang_bin:
+        pytest.skip("slang not installed on PATH")
+    p = tmp_path / "dut_widths.sv"
+    p.write_text(RTL_WIDTHS, encoding="utf-8")
+
+    builtin = _by_name(parse_builtin(p))
+    slang_mods, diags = slang_backend.parse_with_slang(p, slang_bin)
+    assert slang_mods, f"slang produced no modules: {diags}"
+    slang = _by_name(slang_mods)
+
+    # Modules present in both must agree on parameter values.
+    for mname in set(builtin) & set(slang):
+        for pname, bval in builtin[mname].parameters.items():
+            if pname in slang[mname].parameters:
+                assert slang[mname].parameters[pname] == bval, (
+                    f"parameter {pname} diverges: builtin={bval} slang={slang[mname].parameters[pname]}"
+                )

@@ -2,6 +2,83 @@
 
 All notable changes to `fpga_toolbox` and its companion verification workbench are documented in this file.
 
+## [0.8.0] — Agent 一键验证闭环（run_sim 失败自动联动波形诊断）
+
+### Added
+- **`run_sim(auto_diagnose=True)` 闭环编排**（`sim_runner.py`）。此前 Agent 跑完一次失败的仿真，要自己再手动调用 `diagnose_waveform`、把波形路径在两轮之间搬来搬去，浪费多轮 token 往返。现在：
+  - 仿真 **FAIL / 超时 / 套件身份核对失败** 且捕获到波形时，自动调用 `diagnose_waveform`；
+  - 把 `root_cause_summary`（一行可读根因）、死锁列表、复位释放后的 first-X、诊断码摘要直接塞进 `ToolResult.data["auto_diagnose"]`；
+  - 波形路径通过 `_discover_waveform` 自动发现：先解析仿真日志里提到的 `*.vcd`/`*.vcd.gz`/`*.fst`，再回退扫描脚本同目录及常见输出子目录（`sim_build/`、`build/`、`wave/`），取最新修改的那个。
+  - **失败隔离**：`auto_diagnose` 是 best-effort 增强，`diagnose_waveform` 自身抛错只降级为 `{diagnose_ok: False, error}`，绝不掩盖原始 `run_sim` 失败——符合本项目反静默通过原则（不因增强功能吞掉主错误）。
+
+### Fixed
+- **VCD 解析器漏读两种真实波形形态**（`waveform_diag.parse_vcd`）：
+  1. **紧凑多变化行**：真实 dumper（含本项目生成器）会在 `#50 0clk 1awvalid 0awready` 里把多个值变化排在时间戳同一行；旧解析器只读首个 token，导致后续信号全部丢失。改为对整行按值变化正则提取，一行内的所有变化都入库。
+  2. **时间戳带尾部变化**：`#10 0clk` 这种「时间戳+变化同行」形态此前被当纯时间行处理、`continue` 掉，尾部变化从未被解析。改为解析时间后继续处理行内剩余的值变化。
+  - 两者叠加曾使 `auto_diagnose` 在自造波形上漏检死锁（`awvalid` 卡住却报「无死锁」），现已修复。
+  - 标量（`0clk`，无空格，id 紧跟值）、向量（`b1010 dbus`）、裸未知向量（`xxxxxxxx dbus`）三种形态均正确区分，互不误吞。
+
+### Changed
+- 版本号 `0.7.8` → `0.8.0`（`pyproject.toml` + `fpga_toolbox.__version__`）。
+- `run_sim` schema 新增 `auto_diagnose` / `diagnose_protocols` / `diagnose_timeout_cycles` 三个可选参数（默认关闭，不影响既有调用方）。
+
+### Tests
+- 新增 2 项（累计 18 项波形测试）：`test_compact_multichange_per_line`（紧凑多变化行 + 卡到结束的死锁）、`test_bare_unknown_vector_captured`（裸未知向量的复位前 X 计数）。
+- 全套 29 项（`test_waveform_diag.py` + `test_fusion_and_cross_repo.py`）通过；`test_regression.py` 经其原生入口 `python -m tests.test_regression` 全部通过。
+
+### Added（拆分最大单体 + 双后端契约）
+- **拆分 `core/sv_parser.py`（630 行）为三个聚焦层**（v0.8.0 roadmap「拆解新晋最大单体」项）：
+  - `core/lexer.py` —— 词法层：注释剥离、`sv_tokenize`、共享 AST 节点（`SVToken`/`SVPortAST`/`SVModuleAST`）与受保护的整数表达式求值 `eval_int_expr`（含 `$clog2`）。纯语法，无子进程/文件系统/slang 依赖。
+  - `core/builtin_parser.py` —— 递归下降解析器 `SVModuleParser` + `parse_builtin`，以及把 builtin 的 interface/modport 信息回补给 slang 的 `_enrich_from_builtin`。纯 Python。
+  - `core/slang_backend.py` —— 可选 slang 子进程后端：推导同批编译上下文（`*_pkg.sv`/`*_if.sv`）、跑 `slang --ast-json` 并容忍其 banner 混排 stdout、把 JSON walk 成 AST、fail-loud 诊断契约。零硬依赖（import 本模块不需要 slang）。
+  - `core/sv_parser.py` 退化为**门面（facade）**，原样 re-export `parse_sv_file`/`SVModuleAST`/`SVPortAST`/`SVModuleParser`/`sv_tokenize` 等，**6 处既有 import 点（validator / iface_extractor / repo_indexer / self_auditor×2 / 测试）全部无需改动**。
+- **新增 `tests/test_sv_parser_contract.py`（双后端一致性契约测试）**，把「builtin 与 slang 的位宽/参数一致性」收束为独立契约，避免再出现类似历史 #140 的双后端分歧。覆盖：参数化位宽解析（`DW=32`、`$clog2(1024)=>10`）、参数提取、interface/modport 识别、slang 缺席时 facade≈builtin、slang 在场时双后端参数一致性。
+
+### Fixed
+- **lexer 把 `$clog2` 拆成 `$` + `clog2`，导致多参数块里 `$clog2` 永远解析失败**（`core/lexer.py`，由契约测试抓出）。根因：`$` 被当作独立 SYM token，把参数块重新拼成表达式时会变成 `clog2 (1024)`（丢了 `$` 前缀），`eval_int_expr` 的 `$clog2(...)` 正则匹配不到 → 该参数静默丢弃 → 用它的端口宽度错误回退为 1 位。修复：新增 `SYSDOLLAR` 规则把 `$clog2`/`$bits`/`$signed` 等系统任务识别为**单个 token**。实测：单参数 `$clog2` 此前能碰巧工作（因为单独求值路径不同），但多参数块里 `parameter int AW = $clog2(1024)` 一直解析失败——契约测试正是为抓这类「单点碰巧对、组合就错」的分歧而设。
+
+### Tests
+- 新增 `tests/test_sv_parser_contract.py`（5 项：4 过 + 1 因 slang 未装而 skip）。全部 33 项（waveform + fusion + contract）通过；`test_regression.py` 经原生入口全部通过。
+
+### Scope note（本轮明确未做）
+- v0.8.0 的剩余一项——补齐 `apb→axi4` / `pcie→axi4` / `axi4→ddr3` 桥接 TB——依赖本仓不存在的 `emitters/bridges/` 包与 `examples/multi_bus_ref/`、`soc_fabric/` 靶场，本轮无可落地的目标 RTL，故未实施。桥接生成器待相应代码引入后再做。
+
+## [0.7.8] — 波形诊断实用化 + 打包/文档收口
+
+### Added
+- **新工具 `diagnose_waveform`（第 13 个原子工具）**，把仿真波形接进文本 Agent 的可读范围：
+  - **复位窗口过滤的 first-X**：自动识别常见复位信号（`rst_n`/`aresetn`/`presetn` 等，active-low/active-high 都支持），把复位释放前的合法 X 态与复位释放后的真实 X 传播区分开。旧式 `first_x` 会把 t=0 的未知态当首个 bug 报出（假阳性）；现在用 `reset_release_time` 作为分析窗口起点，复位前的 X 只计入 `pre_reset_unknown_transitions`，不再污染结果。
+  - **协议死锁扫描扩展到 AHB-Lite**：在 AXI4-Lite（`aw/w/b/ar/r` 五通道）、AXI4-Stream（`tvalid/tready`）、APB（`psel+penable` 持续而 `pready` 拉低）之后补上 AHB-Lite（`htrans` 非 IDLE 而 `hready` 长期拉低）。诊断码 `W203`(AXI/AXI-Stream)、`W204`(APB)、`W205`(AHB-Lite)。
+  - **「卡到仿真结束」的死锁也能抓**：`_hold_start` 原先只量到下一个变化事件的间隔，导致「信号卡住后直到 dump 结束都没再翻转」这类最典型的死锁被漏检；现在把 dump 末尾视为持有终点。
+  - **波形切片导出**：给定时间窗口 + 信号列表，输出紧凑 Markdown 表格 + GTKWave 风格 ASCII 波形，并自动把窗口内的精确跳变沿并入采样网格——文本 Agent 无需 GUI 就能读懂局部时序。
+  - **VCD 向量解析更鲁棒**：补上裸 `<value> <id>` 形式（无 `b`/`B` 前缀，部分 dumper 与 `$dumpvars` 会这么写），并正确区分标量（无空格，id 紧跟值）与向量（有空格分隔）。
+
+- **MCP resources（`mcp_resources.py`）**：新增 `diagnostic_codes()`（30 条诊断码，支持按 category 过滤）与 `feature_flags()`。
+
+### Fixed
+- **`.vcd.gz` 格式检测的死分支**（`waveform_diag._detect_format`）。`Path("x.vcd.gz").suffix` 只返回 `.gz`，因此 `suffix in (..., ".vcd.gz")` 永远匹配不到。改为按完整文件名后缀判定，`.vcd`/`.vcd.gz`/`.fst` 正确分类，并支持 `gzip` 流式解压读取（无需先落盘解压）。
+
+- **FST 支持闭环**：`sim_runner` 已收集 `.fst` 波形，但诊断只能扫 `.vcd`。现在检测到本机有 `fst2vcd` 时自动临时转译后解析（与 Verilator 默认 `--trace-fst` 形成闭环）；`fst2vcd` 缺失时返回带修复指引的**明确错误**（`fst2vcd` not found on PATH / re-dump with --trace-vcd），而不是静默返回空结果。
+
+- **`mcp_resources.diagnostic_codes()` 在 wheel 安装后静默返回空表的打包漂移**。原设想读取源码树的 `docs/FEATURES.md`，但 `pyproject.toml` 只打包 `fpga_toolbox*`，`pip install` 后该 MCP resource 拿不到文件。修复：诊断码表**内嵌为包内常量**（`DIAGNOSTIC_CODES_DATA`），并镜像到包内数据文件 `fpga_toolbox/data/diagnostic_codes.json`；`pyproject.toml` 加 `[tool.setuptools.package-data]` 把 `data/*.json` 随 wheel 发布。resource 运行时**不依赖 `docs/`**，安装后仍返回完整表。
+
+### Changed
+- 版本号 `0.5.0` → `0.7.8`（`pyproject.toml` + `fpga_toolbox.__version__`）。
+- README 标题与工具表同步到 v0.7.8 / 13 个工具，补上此前遗漏的 `diagnose_waveform`。
+- 工具总数 12 → 13（`registry.py` + `cli.py` 自动映射）。
+
+### Tests
+- 新增 `tests/test_waveform_diag.py`（16 项）：复位窗口过滤、`.vcd.gz` 非死分支、gz 流式、AHB-Lite 死锁（含卡到 dump 末尾、1-bit 与 2-bit `htrans` 两种编码）、AXI/AXI-Stream/APB 死锁、切片导出、`call_tool` 派发、缺 `fst2vcd` 的可操作错误、`mcp_resources` 内嵌表完整性。
+
+### Known limitations（本轮未解决，属 v0.8.0 / v0.9.0 范畴）
+- **非 UVM/CRV 验证环境**：`emitters/` 生成的是定向冒烟 + 基础协议自检，无受约束随机激励、无通用 Reference Model / Scoreboard，覆盖不到深度乱序、缓存一致性、性能吞吐、UPF 低功耗与数模混合。
+- **无覆盖率闭环 / 无形式化**：不解析 Verilator/VCS 的 line/toggle/branch/FSM 或功能覆盖率；未接入 SymbiYosys / JasperGold，无法用数学方法穷举证明协议永不死锁或 CDC 不丢数据。这两项分别是 v0.9.0 的两个主攻方向。
+- **变异测试依赖手写规则**：`mutation_runner.py` 是带护栏的文本替换执行器，无基于 AST 的自动变异算子（自动反转比较、破坏 FSM 跳转），`suggest_mutations`（覆盖率驱动的自动变异推荐）在 v0.9.0。
+- **复杂 SV 语法仍有盲区**：`core/sv_parser.py` 非完整 SV 编译器，复杂 `generate` / 多层 `package` / `struct packed` / 未展开 `interface modport` 仍需外部 `slang`，否则退化（`W012`）；`tb_linter.py` 是正则 + 命名约定启发式，非常规命名 / 跨文件宏 / 深层语义 bug 会漏报或误报。`sv_parser.py` 拆分为 `lexer`/`builtin`/`slang_backend` 与双后端一致性契约测试在 v0.8.0。
+- **波形诊断仍是「粗定位」**：FST 依赖本机 `fst2vcd`（未内嵌转换器）；不支持 `.fsdb`；死锁仅覆盖 AXI/AXI-Stream/APB/AHB-Lite（不含 PCIe/DDR/SPI/Ethernet）；不做沿网表反向追踪 X 驱动源的 Cone-of-Influence 分析。
+- **只管前端功能验证控制面**：不生成/修复 SDC/XDC 约束、不做 STA、不产出比特流、不做 JTAG/ILA 在线抓波。
+- **多口拓扑覆盖有限**：桥接 TB 尚未补齐自家靶场已有的 `apb→axi4` / `pcie→axi4` / `axi4→ddr3`（v0.8.0 主项），也无法自动为 Crossbar / NoC / SoC 顶层搭建系统级环境。
+
 ## [Unreleased] — 独立审计修复
 
 本轮对 v0.5.0 做外部审计（非作者视角重跑全部工具），发现并修复 3 处「声称能做但实际静默退化」的真实缺陷。这些缺陷的共同点恰好是本项目 README 反复批判的行为——静默通过。

@@ -48,6 +48,96 @@ def verify_suite_identities(log_text: str, expected_suites: List[str]) -> Dict[s
     }
 
 
+def _discover_waveform(script_dir: Path, log_text: str) -> Optional[Path]:
+    """Locate the most recently modified waveform dump near a failed sim.
+
+    Search order:
+      1. Waveform paths referenced in the sim log (VCD/FST dump lines).
+      2. ``script_dir`` (and its common output subdirs) for ``*.vcd`` / ``*.vcd.gz`` /
+         ``*.fst``, newest first.
+
+    Never raises; returns None when no dump can be found so auto-diagnose degrades
+    to "no extra root cause" rather than masking the original sim failure.
+    """
+    candidates: List[Path] = []
+    # 1) paths named in the log
+    for token in re.findall(r"[\w./-]+\.(?:vcd\.gz|vcd|fst)\b", log_text, flags=re.IGNORECASE):
+        tp = Path(token)
+        if not tp.is_absolute():
+            tp = script_dir / token
+        candidates.append(tp)
+    # 2) scan common output locations
+    scan_dirs = [script_dir, script_dir / "sim_build", script_dir / "build", script_dir / "wave"]
+    for d in scan_dirs:
+        if not d.is_dir():
+            continue
+        for pat in ("*.vcd", "*.vcd.gz", "*.fst"):
+            candidates.extend(sorted(d.glob(pat), key=lambda p: p.stat().st_mtime, reverse=True))
+    for c in candidates:
+        if c.is_file() and c.stat().st_size > 0:
+            return c
+    return None
+
+
+def _auto_diagnose_failure(
+    script_dir: Path,
+    log_text: str,
+    protocols: Optional[List[str]],
+    timeout_cycles: int,
+) -> Optional[Dict[str, Any]]:
+    """Run diagnose_waveform on a captured dump after a sim failure.
+
+    Returns a compact root-cause summary dict (suitable for embedding in the
+    ToolResult), or None when no waveform is available or diagnosis itself fails.
+    Deliberately swallows diagnose errors: auto-diagnose is best-effort enrichment
+    and must never obscure the underlying run_sim failure.
+    """
+    try:
+        from .waveform_diag import tool_diagnose_waveform
+
+        wf = _discover_waveform(script_dir, log_text)
+        if wf is None:
+            return None
+        r = tool_diagnose_waveform(
+            str(wf),
+            protocols=protocols or ["all"],
+            timeout_cycles=timeout_cycles,
+            detect_first_x=True,
+        )
+        if not r.get("ok"):
+            return {"waveform": str(wf), "diagnose_ok": False, "error": r.get("error")}
+        d = r.get("data", {})
+        return {
+            "waveform": str(wf),
+            "diagnose_ok": True,
+            "reset_release_time": d.get("reset_release_time"),
+            "first_x_after_reset": d.get("first_x_after_reset", [])[:5],
+            "deadlocks": d.get("deadlocks", []),
+            "root_cause_summary": _summarize_root_cause(d),
+            "diagnostics": [
+                {"severity": x.get("severity"), "code": x.get("code"), "path": x.get("path"), "message": x.get("message")}
+                for x in r.get("diagnostics", [])[:10]
+            ],
+        }
+    except Exception as exc:  # pragma: no cover - defensive
+        return {"diagnose_ok": False, "error": f"auto_diagnose raised: {exc}"}
+
+
+def _summarize_root_cause(d: Dict[str, Any]) -> str:
+    """One-line-ish human/agent-readable root-cause summary from a diagnosis."""
+    parts: List[str] = []
+    deadlocks = d.get("deadlocks", [])
+    if deadlocks:
+        parts.append(f"{len(deadlocks)} protocol deadlock(s): " + "; ".join(x.get("detail", "") for x in deadlocks[:3]))
+    xs = d.get("first_x_after_reset", [])
+    if xs:
+        first = xs[0]
+        parts.append(f"X propagation after reset at t={first.get('time')} on {first.get('signal')}")
+    if not parts:
+        parts.append("No protocol deadlock or post-reset X detected in the captured waveform (failure likely logic/assertion, not a hang).")
+    return " | ".join(parts)
+
+
 def tool_run_sim(
     sim_script: str,
     suite: str = "all",
@@ -56,6 +146,9 @@ def tool_run_sim(
     seed: Optional[int] = None,
     wait_cycles: Optional[int] = None,
     require_slang: bool = False,
+    auto_diagnose: bool = False,
+    diagnose_protocols: Optional[List[str]] = None,
+    diagnose_timeout_cycles: int = 100,
 ) -> Dict[str, Any]:
     # MCP / CLI 调用方常把数字参数序列化成字符串（JSON number → str），
     # schema 虽声明 integer，但 call_tool 不做类型强制。若直接把 str 传给
@@ -118,7 +211,13 @@ def tool_run_sim(
             check=False,
         )
     except subprocess.TimeoutExpired as exc:
-        return err_result("run_sim", f"Simulation timed out after {timeout_sec}s: {exc}")
+        combined_to = (exc.stdout or "") + "\n" + (exc.stderr or "") if isinstance(exc.stdout, str) else ""
+        diag_to = _auto_diagnose_failure(script_p.parent, combined_to, diagnose_protocols, diagnose_timeout_cycles) if auto_diagnose else None
+        return err_result(
+            "run_sim",
+            f"Simulation timed out after {timeout_sec}s: {exc}",
+            data={"timeout": True, "auto_diagnose": diag_to} if diag_to is not None else {},
+        )
 
     combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
     identity = verify_suite_identities(combined, expected_suites) if expected_suites else None
@@ -132,12 +231,19 @@ def tool_run_sim(
         "stderr_tail": (proc.stderr or "")[-2000:],
     }
     if proc.returncode != 0:
-        return err_result("run_sim", f"Simulation exited with code {proc.returncode}.", diagnostics=[{"severity": "ERROR", "code": "E022", "path": suite, "message": data["stderr_tail"][:300] or "non-zero exit"}])
+        diag = _auto_diagnose_failure(script_p.parent, combined, diagnose_protocols, diagnose_timeout_cycles) if auto_diagnose else None
+        if diag is not None:
+            data["auto_diagnose"] = diag
+        return err_result("run_sim", f"Simulation exited with code {proc.returncode}.", diagnostics=[{"severity": "ERROR", "code": "E022", "path": suite, "message": data["stderr_tail"][:300] or "non-zero exit"}], data=data)
     if identity and not identity["all_verified"]:
+        diag = _auto_diagnose_failure(script_p.parent, combined, diagnose_protocols, diagnose_timeout_cycles) if auto_diagnose else None
+        if diag is not None:
+            data["auto_diagnose"] = diag
         return err_result(
             "run_sim",
             f"Suite identity check failed (missing={identity['missing']}, failed={identity['failed']}).",
             diagnostics=[{"severity": "ERROR", "code": "E023", "path": suite, "message": "Silent skip or failed suite detected."}],
+            data=data,
         )
     return ok_result("run_sim", data)
 

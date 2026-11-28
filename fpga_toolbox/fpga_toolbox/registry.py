@@ -1,4 +1,4 @@
-"""Central tool registry, MCP JSON Schema exporter, and uniform dispatcher (12 atomic tools)."""
+"""Central tool registry, MCP JSON Schema exporter, and uniform dispatcher (13 atomic tools)."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from .sim_runner import tool_run_sim
 from .tb_emitter import tool_emit_testbench, tool_validate_contract
 from .tb_linter import tool_lint_tb
 from .visual_renderer import tool_render_visual_report
+from .waveform_diag import tool_diagnose_waveform
 
 TOOL_REGISTRY: Dict[str, Dict[str, Any]] = {
     "index_repo": {
@@ -118,7 +119,12 @@ TOOL_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
     "run_sim": {
         "fn": tool_run_sim,
-        "description": "Run Verilator (>= 5.040) + slang simulation with stdbuf log retention and per-suite identity verification.",
+        "description": (
+            "Run Verilator (>= 5.040) + slang simulation with stdbuf log retention and per-suite identity "
+            "verification. With auto_diagnose=true, a FAIL/timeout that captured a waveform automatically "
+            "runs diagnose_waveform and embeds the root-cause summary into the ToolResult (saves the agent "
+            "a multi-round token round-trip)."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -129,6 +135,9 @@ TOOL_REGISTRY: Dict[str, Dict[str, Any]] = {
                 "seed": {"type": "integer"},
                 "wait_cycles": {"type": "integer"},
                 "require_slang": {"type": "boolean"},
+                "auto_diagnose": {"type": "boolean"},
+                "diagnose_protocols": {"type": "array"},
+                "diagnose_timeout_cycles": {"type": "integer"},
             },
             "required": ["sim_script"],
         },
@@ -153,6 +162,30 @@ TOOL_REGISTRY: Dict[str, Dict[str, Any]] = {
         "fn": tool_audit_harness,
         "description": "Run fault-injection self-audit verifying that lint, mutation residual guard, normalizer, and sandbox fail loudly.",
         "inputSchema": {"type": "object", "properties": {"strict": {"type": "boolean"}}, "required": []},
+    },
+    "diagnose_waveform": {
+        "fn": tool_diagnose_waveform,
+        "description": (
+            "Diagnose a simulation waveform dump (VCD / .vcd.gz / FST via fst2vcd): first-X after reset "
+            "with a reset-window filter (rst_n/aresetn/presetn auto-detected), protocol deadlock scan "
+            "(axi4_lite / axi4_stream / apb / ahb_lite), and optional compact Markdown+ASCII signal slice."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "waveform_path": {"type": "string"},
+                "protocols": {"type": "array"},
+                "reset_signals": {"type": "array"},
+                "clock_signal": {"type": "string"},
+                "timeout_cycles": {"type": "integer"},
+                "detect_first_x": {"type": "boolean"},
+                "max_x_signals": {"type": "integer"},
+                "slice_signals": {"type": "array"},
+                "slice_window": {"type": "array"},
+                "slice_samples": {"type": "integer"},
+            },
+            "required": ["waveform_path"],
+        },
     },
 }
 
