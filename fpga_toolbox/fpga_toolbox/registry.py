@@ -143,6 +143,7 @@ TOOL_REGISTRY: Dict[str, Dict[str, Any]] = {
                 "auto_diagnose": {"type": "boolean"},
                 "diagnose_protocols": {"type": "array"},
                 "diagnose_timeout_cycles": {"type": "integer"},
+                "backend": {"type": "string"},
             },
             "required": ["sim_script"],
         },

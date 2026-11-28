@@ -334,3 +334,32 @@ def test_feature_flags_lists_thirteen_tools():
     f = feature_flags()
     assert "diagnose_waveform" in f["features"]["tools"]
     assert "ahb_lite" in f["features"]["deadlock_protocols"]
+
+
+# --------------------------------------- pluggable sim backends (v1.4.0)
+
+
+def test_backend_registry_reports_installed():
+    from fpga_toolbox.sim_runner import list_backends
+    bs = list_backends()
+    names = {b["name"] for b in bs}
+    assert {"verilator", "icarus", "vcs", "questa", "xcelium", "vivado"} <= names
+    for b in bs:
+        assert "installed" in b and "is_default" in b
+    # verilator is the default
+    assert any(b["name"] == "verilator" and b["is_default"] for b in bs)
+
+
+def test_unknown_backend_rejected():
+    from fpga_toolbox.sim_runner import tool_run_sim
+    r = tool_run_sim("/no/such.sh", backend="doesnotexist")
+    assert r["ok"] is False
+    assert "available_backends" in r.get("data", {})
+
+
+def test_missing_backend_binary_fails_loud():
+    """Selecting an uninstalled backend must fail loud, never silently fall back."""
+    from fpga_toolbox.sim_runner import tool_run_sim
+    r = tool_run_sim("/no/such.sh", backend="questa")  # vsim not installed here
+    assert r["ok"] is False
+    assert "questa" in (r.get("error") or "")

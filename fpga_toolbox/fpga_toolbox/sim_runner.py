@@ -18,6 +18,77 @@ from .core.types import err_result, ok_result
 from .eda_env import probe_eda_env
 
 
+# ---------------------------------------------------------------------------
+# Pluggable simulation backend registry (v1.4.0)
+# ---------------------------------------------------------------------------
+# The roadmap v1.0.0+ item "将 sim_runner.py 抽象为统一 Backend 插件接口" -- let a
+# caller pick the simulator family instead of being hard-locked to Verilator.
+# A backend declares:
+#   * how to detect it (binary on PATH / env override),
+#   * whether it satisfies this run's requirements,
+#   * how to build the command line for a given entry script.
+#
+# This decouples the anti-silent-pass machinery (suite identity check, auto
+# diagnose, log retention -- all backend-agnostic) from the specific toolchain,
+# so an Icarus / VCS / Questa / Xcelium flow reuses the same guardrails.
+
+class SimBackend:
+    def __init__(self, name: str, binary: str, *, default: bool = False,
+                 min_version: Optional[Any] = None):
+        self.name = name
+        self.binary = binary
+        self.default = default
+        self.min_version = min_version
+
+    def resolve(self) -> Optional[str]:
+        """Path to the simulator binary, or None if not installed."""
+        import os
+        import shutil
+        env = os.environ.get(self.binary.upper())
+        if env and Path(env).is_file():
+            return env
+        return shutil.which(self.binary)
+
+    def available(self) -> bool:
+        return self.resolve() is not None
+
+    def build_cmd(self, script: Path, suite: str, resolve_path: str, eda: Dict[str, Any]) -> List[str]:
+        """Command line to run ``script`` for ``suite``. Default: bash the script."""
+        import os
+        cmd: List[str] = []
+        if eda.get("stdbuf", {}).get("available"):
+            cmd.extend(["stdbuf", "-oL", "-eL"])
+        cmd.extend(["bash", str(script.name), suite])
+        return cmd
+
+
+# Registered backends. ``verilator`` is the default (matches current behavior);
+# the others are declared so a non-Verilator flow can opt in via ``backend=``.
+BACKENDS: Dict[str, SimBackend] = {
+    "verilator": SimBackend("verilator", "verilator", default=True, min_version=(5, 40)),
+    "icarus": SimBackend("icarus", "iverilog"),
+    "vcs": SimBackend("vcs", "vcs"),
+    "questa": SimBackend("questa", "vsim"),
+    "xcelium": SimBackend("xcelium", "xrun"),
+    "vivado": SimBackend("vivado", "xsim"),
+}
+
+
+def list_backends() -> List[Dict[str, Any]]:
+    """Report every registered backend and whether it is installed."""
+    out = []
+    for name, b in BACKENDS.items():
+        path = b.resolve()
+        out.append({
+            "name": name,
+            "binary": b.binary,
+            "installed": path is not None,
+            "path": path,
+            "is_default": b.default,
+        })
+    return out
+
+
 def verify_suite_identities(log_text: str, expected_suites: List[str]) -> Dict[str, Any]:
     """Ported from agent/verilog/suite_verify.py: verify each named suite passed, not just PASS line count."""
     results: Dict[str, str] = {}
@@ -149,6 +220,7 @@ def tool_run_sim(
     auto_diagnose: bool = False,
     diagnose_protocols: Optional[List[str]] = None,
     diagnose_timeout_cycles: int = 100,
+    backend: str = "verilator",
 ) -> Dict[str, Any]:
     # MCP / CLI 调用方常把数字参数序列化成字符串（JSON number → str），
     # schema 虽声明 integer，但 call_tool 不做类型强制。若直接把 str 传给
@@ -168,17 +240,31 @@ def tool_run_sim(
     seed = int(seed) if seed is not None else None
     wait_cycles = int(wait_cycles) if wait_cycles is not None else None
 
-    script_p = Path(sim_script)
-    if not script_p.is_file():
-        return err_result("run_sim", f"Simulation entry script not found: {sim_script}")
-
-    env_info = probe_eda_env()
-    if not env_info["verilator"]["meets_min_version"]:
+    # --- backend selection (before the script check so a bad backend is the
+    # first thing a caller learns about, not masked by a missing script) ---
+    be = BACKENDS.get(str(backend).lower())
+    if be is None:
         return err_result(
-            "run_sim",
-            f"Verilator requirement unmet: {env_info['verilator']['message']}",
-            diagnostics=[{"severity": "ERROR", "code": "E020", "path": "eda_env.verilator", "message": env_info["verilator"]["message"]}],
+            "run_sim", f"Unknown backend '{backend}'.",
+            data={"available_backends": sorted(BACKENDS)},
         )
+    env_info = probe_eda_env()
+    if be.name == "verilator":
+        if not env_info["verilator"]["meets_min_version"]:
+            return err_result(
+                "run_sim",
+                f"Verilator requirement unmet: {env_info['verilator']['message']}",
+                diagnostics=[{"severity": "ERROR", "code": "E020", "path": "eda_env.verilator",
+                              "message": env_info["verilator"]["message"]}],
+            )
+    else:
+        if not be.available():
+            return err_result(
+                "run_sim",
+                f"Backend '{be.name}' selected but its binary '{be.binary}' was not found on PATH.",
+                diagnostics=[{"severity": "ERROR", "code": "E020", "path": f"backend.{be.name}",
+                              "message": f"{be.binary} not found; install it or use backend=verilator."}],
+            )
     if require_slang and not env_info["slang"]["available"]:
         return err_result(
             "run_sim",
@@ -186,10 +272,11 @@ def tool_run_sim(
             diagnostics=[{"severity": "ERROR", "code": "E021", "path": "eda_env.slang", "message": "slang binary not found."}],
         )
 
-    cmd: List[str] = []
-    if env_info["stdbuf"]["available"]:
-        cmd.extend(["stdbuf", "-oL", "-eL"])
-    cmd.extend(["bash", str(script_p.name), suite])
+    script_p = Path(sim_script)
+    if not script_p.is_file():
+        return err_result("run_sim", f"Simulation entry script not found: {sim_script}")
+
+    cmd: List[str] = be.build_cmd(script_p, suite, be.resolve() or "", env_info)
 
     import os
 
@@ -224,6 +311,7 @@ def tool_run_sim(
     data = {
         "script": str(script_p.resolve()),
         "suite": suite,
+        "backend": be.name,
         "returncode": proc.returncode,
         "eda_env": env_info,
         "suite_identity": identity,

@@ -2,6 +2,22 @@
 
 All notable changes to `fpga_toolbox` and its companion verification workbench are documented in this file.
 
+## [1.4.0] — 可插拔仿真后端（sim_runner Backend 抽象）
+
+### Added
+- **仿真后端插件接口**（`sim_runner.BACKENDS` + `list_backends()`），落地 v1.0.0+ roadmap「将 sim_runner.py 抽象为统一 Backend 插件接口（Verilator / Icarus / VCS / Questa / Xcelium / Vivado xsim）」：
+  - `run_sim` 新增 `backend` 参数（默认 `verilator`，**行为完全向后兼容**）。注册表内置 6 个后端：`verilator` / `icarus`(iverilog) / `vcs` / `questa`(vsim) / `xcelium`(xrun) / `vivado`(xsim)，每个声明其探测方式与命令行构造。
+  - **Verilator 后端保留 ≥ 5.040 门禁**；选择非默认后端（如 Icarus / VCS 流程）则跳过 Verilator 门禁，但必须已安装其 binary——**绝不静默回退到 Verilator**。
+  - `backend` 校验前置于脚本存在性检查：选错后端时第一时间报错，而非被「脚本不存在」掩盖。
+  - 反静默通过护栏（逐套件身份核对、auto_diagnose、日志保活）与具体工具链解耦，任意后端复用同一套护栏。
+  - `list_backends()` 报告每个后端的安装状态，便于 Agent 探测可用工具链。
+
+### Changed
+- 版本号 `1.3.0` → `1.4.0`（`pyproject.toml` + `fpga_toolbox.__version__`）。工具总数保持 18。
+
+### Tests
+- 新增 3 项（并入 `tests/test_waveform_diag.py`）：后端注册表报告安装状态、未知后端快速拒绝、未安装后端 fail loud 不静默回退。全套 99 项通过。
+
 ## [1.3.0] — 断言篡改审计（audit_assertions，防 Agent 作弊跑绿）
 
 ### Added
